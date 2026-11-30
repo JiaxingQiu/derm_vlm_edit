@@ -93,7 +93,7 @@ Perturb metrics: `reliability`, `text_generality`, `image_generality`, `locality
 OOD metric: `generality` (includes accuracy before/after, generality, locality).
 Model: `medgemma` or `dermatollama`.
 
-`report.ipynb` reads the JSONs into a three-sheet workbook. Set `IMAGE_ENCODER` and `SCALER_DATASET` at the top.
+`report.ipynb` reads the JSONs into one three-sheet workbook per encoder and scaler. `dinov2` with `coco` writes `results/report_YYYYMMDD.xlsx`. The PanDerm and BiomedCLIP cells write `results/report_panderm_derm_YYYYMMDD.xlsx` and `results/report_biomedclip_derm_YYYYMMDD.xlsx`.
 
 ---
 

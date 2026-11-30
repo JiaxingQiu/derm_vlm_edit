@@ -72,6 +72,10 @@ sbatch run_dscope.sbatch   --image-encoder panderm --scaler-dataset derm
 
 Defaults are `dinov2` + `coco`, so those flags can be omitted.
 
+### Ground-truth edits (`editing/gt_edit/`)
+
+A separate run edits each VLM toward the MIDAS `y16` label on that model's own top-1 errors, then bootstraps the fraction of errors used as edits. It does not read the dermatologist corrections. Details, job commands, and the result layout are in [`editing/gt_edit/README.md`](editing/gt_edit/README.md).
+
 ---
 
 ## Results
@@ -93,7 +97,7 @@ Perturb metrics: `reliability`, `text_generality`, `image_generality`, `locality
 OOD metric: `generality` (includes accuracy before/after, generality, locality).
 Model: `medgemma` or `dermatollama`.
 
-`report.ipynb` reads the JSONs into one three-sheet workbook per encoder and scaler. `dinov2` with `coco` writes `results/report_YYYYMMDD.xlsx`. The PanDerm and BiomedCLIP cells write `results/report_panderm_derm_YYYYMMDD.xlsx` and `results/report_biomedclip_derm_YYYYMMDD.xlsx`.
+[`notebooks/report.ipynb`](notebooks/report.ipynb) reads the JSONs into one three-sheet workbook per encoder and scaler. `dinov2` with `coco` writes `results/report_YYYYMMDD.xlsx`. The PanDerm and BiomedCLIP cells write `results/report_panderm_derm_YYYYMMDD.xlsx` and `results/report_biomedclip_derm_YYYYMMDD.xlsx`. [`notebooks/gt_edit_report.ipynb`](notebooks/gt_edit_report.ipynb) reads the ground-truth bootstrap and writes one sheet per VLM, with a row per `p`.
 
 ---
 
@@ -108,6 +112,9 @@ editing/perturb_generality/   Reliability, text/image generality, locality
 editing/ood_generality/       OOD generality / locality / accuracy
 jobs/tune_scaler/          Stage 2 sbatch
 jobs/eval/                 Stage 3 sbatch
+jobs/gt_edit/              Ground-truth edit sbatch
+editing/gt_edit/           Ground-truth y16 edits
+notebooks/report.ipynb     Human-edit JSONs → xlsx workbook
+notebooks/gt_edit_report.ipynb  Ground-truth mean ± std over p
 results/                   JSON metrics per (tag, metric, model)
-report.ipynb               JSONs → xlsx workbook
 ```

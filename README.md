@@ -97,7 +97,7 @@ Perturb metrics: `reliability`, `text_generality`, `image_generality`, `locality
 OOD metric: `generality` (includes accuracy before/after, generality, locality).
 Model: `medgemma` or `dermatollama`.
 
-[`notebooks/report.ipynb`](notebooks/report.ipynb) reads the JSONs into one three-sheet workbook per encoder and scaler. `dinov2` with `coco` writes `results/report_YYYYMMDD.xlsx`. The PanDerm and BiomedCLIP cells write `results/report_panderm_derm_YYYYMMDD.xlsx` and `results/report_biomedclip_derm_YYYYMMDD.xlsx`. [`notebooks/gt_edit_report.ipynb`](notebooks/gt_edit_report.ipynb) reads the ground-truth bootstrap and writes one sheet per VLM, with a row per `p`.
+[`notebooks/report.ipynb`](notebooks/report.ipynb) reads the JSONs into one three-sheet workbook per encoder and scaler. `dinov2` with `coco` writes `results/report_YYYYMMDD.xlsx`. The PanDerm and BiomedCLIP cells write `results/report_panderm_derm_YYYYMMDD.xlsx` and `results/report_biomedclip_derm_YYYYMMDD.xlsx`. [`notebooks/gt_edit_report.ipynb`](notebooks/gt_edit_report.ipynb) prints the ground-truth bootstrap, one table per VLM with a row per `p`. Saving the workbook is a commented cell at the bottom.
 
 ---
 

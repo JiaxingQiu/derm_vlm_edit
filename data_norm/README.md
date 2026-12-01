@@ -1,13 +1,23 @@
-# Stage 1 — Soft-normalize annotator corrections
+# data\_norm — Physician-edit accuracy against MIDAS ground truth
 
-Map each completed top-1 correction onto the 16-class MIDAS `y16` label.
+Score each physician's top-1 diagnosis against the 16-class MIDAS `y16` label.
 
-Rule-based `normalize()` handles abbreviations and synonyms. MIDAS pathology
-ground truth is joined on `case_id`. Where the rule label already matches
-pathology, it is kept. Where there is no pathology label, the rule label is
-kept. Only mismatches are sent to GPT-4o, which decides whether the free text
-is a reasonable name for that pathology category. The result column is
-`human_top1_y16_soft`.
+## Normalization
+
+Free-text diagnoses (from physicians and models) are mapped to `y16` by
+`editing/shared/data_engineering/normalize_dx.py` — a hand-curated,
+rule-based normalizer (72 substring → class rules).  Design choices:
+
+- **No "or" splitting.** "Inflamed or irritated SK" is one diagnosis, not a
+  differential.  Only "vs", "/", and "," mark differentials.
+- **First-match wins.** More specific rules (e.g. "lichen planus-like
+  keratosis" → Seborrheic Keratosis) precede general ones ("lichen planus" →
+  Non-neoplastic).
+- **Abbreviation & typo expansion** before rule matching (e.g. SSC → SCC,
+  deratofibroma → dermatofibroma).
+- **Lenient scoring.** When the rule-based `y16` disagrees with MIDAS
+  pathology, GPT-4o decides whether the free text is a clinically reasonable
+  name for the pathology class (`soft_normalize.ipynb`).
 
 ## Files
 
@@ -17,14 +27,16 @@ is a reasonable name for that pathology category. The result column is
 | `gt.py` | Load MIDAS ground-truth `y16` keyed by `case_id` |
 | `llm_judge.py` | GPT-4o judge: does the free text match the pathology category? |
 | `tokens.py` | Azure OpenAI credentials (gitignored — create locally) |
-| `annotator_accuracy.ipynb` | Diagnostic: score edit-set corrections against MIDAS |
-| `utils.py` | Helper used by the accuracy notebook |
+| `annotator_accuracy.ipynb` | Strict and lenient accuracy of corrections vs MIDAS |
+| `extract.py` | Physician top-1 from `diagnosis_order` and the ranked slot |
+| `utils.py` | Scores that top-1 against MIDAS and builds the accuracy tables |
 
 ## Inputs
 
 Resolved from `editing/shared/config.py`:
 
-- `data/annotations_export.csv` — annotation export
+- `data/annotations_export_11302026.csv` — annotation export. The physician's top-1 is the slot ranked first in `diagnosis_order`; a correction replaces that slot only when it is marked incorrect.
+- `data/include_users.json` — the only annotators included in this folder. Models are DermatoLlama, GPT-5.3, and MedGemma.
 - `data/midas_share.parquet`, `data/case_mapping.parquet` — MIDAS ground truth
 
 ## Run

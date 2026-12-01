@@ -1,9 +1,12 @@
-"""Check edit-set human corrections against MIDAS pathology ground truth.
+"""Score physician top-1 changes against MIDAS pathology.
 
-Each edit set JSONL (one per annotator × model) is a filtered record where
-the annotator marked the model top-1 wrong and provided a correction.
-The `answer` field is the normalized correction that ReasonEdit uses.
-We check whether `human_top1_y16` matches the MIDAS `gt_y16`.
+The physician's top-1 is resolved by extract.py: the slot ranked first in
+`diagnosis_order`, after any replacement written in that slot.
+
+Strict:  rule-based y16 equals pathology y16.
+Lenient: same, except a free text already judged by GPT-4o as a reasonable
+         name for the pathology class also counts. Exact matches stay correct.
+         Texts that have not been judged are not promoted.
 """
 
 from __future__ import annotations
@@ -11,85 +14,91 @@ from __future__ import annotations
 import json
 import sys
 from pathlib import Path
-from typing import Optional
 
 import pandas as pd
 
-SHARED = Path(__file__).resolve().parents[1] / "shared"
-if str(SHARED) not in sys.path:
-    sys.path.insert(0, str(SHARED))
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE.parent / "editing" / "shared"))
 
 import config as C  # noqa: E402
+from data_engineering.normalize_dx import normalize  # noqa: E402
+from extract import ANNOTATORS, MODELS, SHORT_NAME, load_annotations  # noqa: E402
+from gt import load as load_gt  # noqa: E402
 
-DATA_SHARE = C.MIDAS_DICT.resolve().parent
-EDIT_SET_DIR = C.OUTPUT_DIR
-
-
-def _gt_by_case() -> dict:
-    """case_id -> MIDAS pathology y16 (None when ambiguous)."""
-    midas = pd.read_parquet(DATA_SHARE / "midas_share.parquet", columns=["lesion_id", "y16"])
-    mapping = pd.read_parquet(DATA_SHARE / "case_mapping.parquet", columns=["case_id", "lesion_id"])
-    per_lesion: dict = {}
-    for lid, y16 in zip(midas["lesion_id"], midas["y16"]):
-        per_lesion.setdefault(lid, set()).add(y16)
-    resolved = {k: next(iter(v)) if len(v) == 1 else None for k, v in per_lesion.items()}
-    return {cid: resolved.get(lid) for cid, lid in zip(mapping["case_id"], mapping["lesion_id"])}
+JUDGMENTS = C.DERM_EDIT_ROOT / "data" / "normed" / "llm_judgments.json"
 
 
-def load_edit_sets() -> pd.DataFrame:
-    """Load all edit-set JSONLs and attach MIDAS ground truth."""
-    gt = _gt_by_case()
-    rows = []
-    for path in sorted(EDIT_SET_DIR.glob("edit_set__*.jsonl")):
-        with open(path) as f:
-            for line in f:
-                e = json.loads(line)
-                rows.append({
-                    "annotator": e["login_id"],
-                    "model": e["model"],
-                    "case_id": e["case_id"],
-                    "model_top1": e["model_top1"],
-                    "model_y16": e.get("model_top1_y16"),
-                    "human_correction": e["human_top1_raw"],
-                    "human_y16": e.get("human_top1_y16"),
-                    "gt_y16": gt.get(e["case_id"]),
-                })
-    df = pd.DataFrame(rows)
-    df["scorable"] = df["human_y16"].notna() & df["gt_y16"].notna()
-    df["correct"] = df["scorable"] & (df["human_y16"] == df["gt_y16"])
-    return df
+def _pct(c: int, n: int) -> str:
+    return f"{c}/{n} ({c / n * 100:.1f}%)" if n else "—"
 
 
-def _summarize(df: pd.DataFrame) -> dict:
-    s = df[df["scorable"]]
-    n, c = len(s), int(s["correct"].sum())
-    return {"Correct": c, "Total": n, "Acc%": f"{c/n*100:.1f}" if n else "—",
-            "Skipped": len(df) - n or ""}
+def _judgments() -> dict:
+    if not JUDGMENTS.exists():
+        return {}
+    return json.loads(JUDGMENTS.read_text())
 
 
-def accuracy_tables(df: pd.DataFrame) -> dict:
-    """Return {section: DataFrame} for overall, per-annotator, per-model, per-annotator×model."""
-    tables = {}
-    tables["Overall"] = pd.DataFrame([_summarize(df)], index=["All edits"])
-
-    tables["By annotator"] = pd.DataFrame(
-        {a: _summarize(g) for a, g in df.groupby("annotator")}
-    ).T.rename_axis("Annotator")
-
-    tables["By model"] = pd.DataFrame(
-        {m: _summarize(g) for m, g in df.groupby("model")}
-    ).T.rename_axis("Model")
-
-    tables["By annotator × model"] = pd.DataFrame(
-        {f"{a} / {m}": _summarize(g)
-         for (a, m), g in df.groupby(["annotator", "model"])}
-    ).T.rename_axis("Annotator / Model")
-
-    return tables
+def _lenient(text: str, rule, gt, judgments: dict):
+    if gt is None or rule == gt:
+        return rule
+    verdict = judgments.get(f"{text}||{gt}")
+    if verdict and verdict.get("match"):
+        return gt
+    return rule
 
 
-def error_table(df: pd.DataFrame) -> pd.DataFrame:
-    return (df[df["scorable"] & ~df["correct"]]
-            [["case_id", "annotator", "model", "model_top1", "model_y16",
-              "human_correction", "human_y16", "gt_y16"]]
-            .reset_index(drop=True))
+def load_cases() -> pd.DataFrame:
+    """Completed reviews for the pipeline annotators and target models.
+
+    A changed review whose top-1 does not map to a y16 class is dropped, so
+    model-alone and after-edit accuracy use the same cases.
+    """
+    gt = load_gt()
+    judgments = _judgments()
+    df = load_annotations()
+    df = df[df["login_id"].isin(ANNOTATORS) & df["model"].isin(MODELS)].copy()
+    df["gt_y16"] = df["case_id"].map(gt)
+    df["model_y16"] = df["model_top1"].map(lambda text: normalize(text).y16)
+    df["physician_y16"] = df["physician_top1"].map(lambda text: normalize(text).y16)
+    df["lenient_y16"] = [
+        _lenient(text, rule, gold, judgments)
+        for text, rule, gold in zip(df["physician_top1"], df["physician_y16"], df["gt_y16"])
+    ]
+
+    keep = df["gt_y16"].notna() & df["model_y16"].notna()
+    unscorable = df["changed"] & df["physician_y16"].isna()
+    cases = df[keep & ~unscorable].copy()
+
+    cases["annotator"] = cases["login_id"].map(SHORT_NAME)
+    cases["edited"] = cases["changed"]
+    cases["model_ok"] = cases["model_y16"] == cases["gt_y16"]
+    cases["after_strict"] = cases["physician_y16"].where(cases["edited"], cases["model_y16"])
+    cases["after_lenient"] = cases["lenient_y16"].where(cases["edited"], cases["model_y16"])
+    cases["strict_ok"] = cases["after_strict"] == cases["gt_y16"]
+    cases["lenient_ok"] = cases["after_lenient"] == cases["gt_y16"]
+    return cases
+
+
+def _metrics(g: pd.DataFrame) -> dict:
+    ed = g[g["edited"]]
+    out = {"Annotated cases": len(g), "Top-1 edits": len(ed)}
+    for rule, col in (("strict", "strict_ok"), ("lenient", "lenient_ok")):
+        out[f"Edit accuracy ({rule})"] = _pct(int(ed[col].sum()), len(ed))
+    for rule, col in (("strict", "strict_ok"), ("lenient", "lenient_ok")):
+        fixed = int((~ed["model_ok"] & ed[col]).sum())
+        broke = int((ed["model_ok"] & ~ed[col]).sum())
+        out[f"Fixed / broke ({rule})"] = f"{fixed} / {broke} (net {fixed - broke:+d})"
+    out["Top-1: model alone"] = _pct(int(g["model_ok"].sum()), len(g))
+    for rule, col in (("strict", "strict_ok"), ("lenient", "lenient_ok")):
+        out[f"Top-1: after edits ({rule})"] = _pct(int(g[col].sum()), len(g))
+    return out
+
+
+def summary(cases: pd.DataFrame, by: str | None = None) -> pd.DataFrame:
+    """One row per group of `by`, plus 'All'. Metrics are columns."""
+    rows = {} if by is None else {k: _metrics(g) for k, g in cases.groupby(by)}
+    rows["All"] = _metrics(cases)
+    table = pd.DataFrame.from_dict(rows, orient="index")
+    table.index.name = None
+    return table

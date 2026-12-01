@@ -3,8 +3,9 @@
 Human corrections in the annotation export are messy free text
 (e.g. "BCC", "dysplastic nevus", "Lichenoid keratosis", "Blue nevus vs melanoma").
 This module canonicalizes them and, when confident, maps to the 16-class MIDAS
-`y16` taxonomy. Matching for the efficacy experiment primarily uses `norm`;
-`y16` is a best-effort coarse label.
+`y16` taxonomy.  Rules are intentionally explicit and hand-curated so they can be
+documented in the paper.  Matching for the efficacy experiment primarily uses
+`norm`; `y16` is a best-effort coarse label.
 """
 
 from __future__ import annotations
@@ -34,65 +35,132 @@ CANON_Y16 = [
     "Unknown",
 ]
 
-# Common dermatology abbreviations -> full canonical phrase (applied token-wise
-# after lowercasing). Order matters: multi-word keys are handled in _expand.
+# Common dermatology abbreviations and known typos -> full canonical phrase.
+# Applied token-wise after lowercasing.  Multi-word keys are handled in _expand.
 _ABBREV = {
     "sccis": "squamous cell carcinoma in situ",
     "scc is": "squamous cell carcinoma in situ",
     "scc in situ": "squamous cell carcinoma in situ",
     "bcc": "basal cell carcinoma",
     "scc": "squamous cell carcinoma",
+    "ssc": "squamous cell carcinoma",          # common typo for SCC
     "ak": "actinic keratosis",
     "hak": "hypertrophic actinic keratosis",
     "sk": "seborrheic keratosis",
     "eic": "epidermal inclusion cyst",
     "blk": "benign lichenoid keratosis",
     "lplk": "lichenoid keratosis",
+    "deratofibroma": "dermatofibroma",          # typo
 }
 
 # Normalized (lowercased, abbrev-expanded) substring -> y16 canonical label.
-# Best-effort clinical grouping; ambiguous entries are left unmapped (None).
+# First match wins, so more specific rules come before general ones.
+# Intentionally hand-curated for reproducibility and paper documentation.
 _Y16_RULES = [
-    ("basal cell carcinoma", "Basal Cell Carcinoma"),
-    ("squamous cell carcinoma in situ", "Squamous Cell Carcinoma In Situ"),
-    ("squamous cell carcinoma", "Squamous Cell Carcinoma"),
-    ("keratoacanthoma", "Squamous Cell Carcinoma"),
-    ("melanoma", "Melanoma"),
-    ("actinic keratosis", "Actinic Keratosis"),
-    ("seborrheic keratosis", "Seborrheic Keratosis"),
-    ("lichenoid keratosis", "Seborrheic Keratosis"),
-    ("dysplastic nevus", "Melanocytic Nevus"),
-    ("atypical nevus", "Melanocytic Nevus"),
-    ("blue nevus", "Melanocytic Nevus"),
-    ("spitz nevus", "Melanocytic Nevus"),
-    ("nevus", "Melanocytic Nevus"),
-    ("dysplastic", "Melanocytic Nevus"),
-    ("lentigo", "Melanocytic Lesion"),
-    ("dermatofibroma", "Dermatofibroma"),
-    ("fibrous papule", "Fibrous Papule"),
-    ("fibroepithelial polyp", "Fibrous Papule"),
-    ("hemangioma", "Hemangioma"),
-    ("angiosarcoma", "Other Malignant"),
-    ("neurofibroma", "Other Benign"),
-    ("epidermal inclusion cyst", "Other Benign"),
-    ("epidermoid cyst", "Other Benign"),
-    ("sebaceous hyperplasia", "Other Benign"),
-    ("cyst", "Other Benign"),
-    ("wart", "Non-neoplastic"),
-    ("acne", "Non-neoplastic"),
-    ("rosacea", "Non-neoplastic"),
-    ("scar", "Non-neoplastic"),
-    ("eczema", "Non-neoplastic"),
-    ("dermatitis", "Non-neoplastic"),
-    ("prurigo", "Non-neoplastic"),
-    ("lichen simplex", "Non-neoplastic"),
-    ("comedone", "Non-neoplastic"),
-    ("dilated pore", "Non-neoplastic"),
+    # ── Carcinomas ───────────────────────────────────────────────────────
+    ("basal cell carcinoma",               "Basal Cell Carcinoma"),
+    ("squamous cell carcinoma in situ",    "Squamous Cell Carcinoma In Situ"),
+    ("bowen disease",                      "Squamous Cell Carcinoma In Situ"),
+    ("bowen's disease",                    "Squamous Cell Carcinoma In Situ"),
+    ("squamous cell carcinoma",            "Squamous Cell Carcinoma"),
+    ("keratoacanthoma",                    "Squamous Cell Carcinoma"),
+    ("sebaceous carcinoma",                "Other Malignant"),
+    ("angiosarcoma",                       "Other Malignant"),
+    ("merkel cell",                        "Other Malignant"),
+
+    # ── Melanocytic malignant ────────────────────────────────────────────
+    ("melanoma",                           "Melanoma"),
+
+    # ── Actinic / pre-malignant keratoses ────────────────────────────────
+    ("actinic keratosis",                  "Actinic Keratosis"),
+    ("actinic keratoses",                  "Actinic Keratosis"),
+    ("actinic cheilitis",                  "Actinic Keratosis"),
+
+    # ── Seborrheic keratosis family ──────────────────────────────────────
+    # LPLK rules must precede "lichen planus" to avoid Non-neoplastic match
+    ("lichen planus-like keratosis",       "Seborrheic Keratosis"),
+    ("lichenoid keratosis",                "Seborrheic Keratosis"),
+    ("seborrheic keratosis",               "Seborrheic Keratosis"),
+
+    # ── Melanocytic benign ───────────────────────────────────────────────
+    ("dysplastic nevus",                   "Melanocytic Nevus"),
+    ("atypical nevus",                     "Melanocytic Nevus"),
+    ("blue nevus",                         "Melanocytic Nevus"),
+    ("spitz nevus",                        "Melanocytic Nevus"),
+    ("nevus",                              "Melanocytic Nevus"),
+    ("dysplastic",                         "Melanocytic Nevus"),
+    ("lentigines",                         "Melanocytic Lesion"),
+    ("lentigo",                            "Melanocytic Lesion"),
+
+    # ── Structural benign ────────────────────────────────────────────────
+    ("dermatofibroma",                     "Dermatofibroma"),
+    ("fibrous papule",                     "Fibrous Papule"),
+    ("fibroepithelial polyp",              "Fibrous Papule"),
+    ("skin tag",                           "Other Benign"),
+    ("acrochordon",                        "Other Benign"),
+
+    # ── Vascular ─────────────────────────────────────────────────────────
+    ("pyogenic granuloma",                 "Other Benign"),
+    ("cherry angioma",                     "Hemangioma"),
+    ("spider angioma",                     "Hemangioma"),
+    ("angioma",                            "Hemangioma"),
+    ("hemangioma",                         "Hemangioma"),
+
+    # ── Other benign neoplasms ───────────────────────────────────────────
+    ("neurofibroma",                       "Other Benign"),
+    ("epidermal inclusion cyst",           "Other Benign"),
+    ("epidermoid cyst",                    "Other Benign"),
+    ("sebaceous hyperplasia",              "Other Benign"),
+    ("lipoma",                             "Other Benign"),
+    ("milia",                              "Other Benign"),
+    ("cyst",                               "Other Benign"),
+
+    # ── Non-neoplastic: infections ───────────────────────────────────────
+    ("verruca",                            "Non-neoplastic"),
+    ("wart",                               "Non-neoplastic"),
+    ("molluscum",                          "Non-neoplastic"),
+    ("herpes",                             "Non-neoplastic"),
+    ("tinea",                              "Non-neoplastic"),
+    ("folliculitis",                       "Non-neoplastic"),
+    ("furuncle",                           "Non-neoplastic"),
+    ("pseudofolliculitis",                 "Non-neoplastic"),
+    ("sycosis",                            "Non-neoplastic"),
+
+    # ── Non-neoplastic: inflammatory / immune ────────────────────────────
+    ("acne",                               "Non-neoplastic"),
+    ("rosacea",                            "Non-neoplastic"),
+    ("psoriasis",                          "Non-neoplastic"),
+    ("lichen planus",                      "Non-neoplastic"),
+    ("eczema",                             "Non-neoplastic"),
+    ("dermatitis",                         "Non-neoplastic"),
+    ("prurigo",                            "Non-neoplastic"),
+    ("lichen simplex",                     "Non-neoplastic"),
+
+    # ── Non-neoplastic: other ────────────────────────────────────────────
+    ("arthropod bite",                     "Non-neoplastic"),
+    ("insect bite",                        "Non-neoplastic"),
+    ("bite reaction",                      "Non-neoplastic"),
+    ("alopecia",                           "Non-neoplastic"),
+    ("scar",                               "Non-neoplastic"),
+    ("comedone",                           "Non-neoplastic"),
+    ("dilated pore",                       "Non-neoplastic"),
+    ("actinic skin damage",                "Non-neoplastic"),
+    ("actinic damage",                     "Non-neoplastic"),
+    ("sun damage",                         "Non-neoplastic"),
+    ("favre",                              "Non-neoplastic"),
+    ("hair follicle",                      "Non-neoplastic"),
+    ("inflammatory nodule",                "Non-neoplastic"),
+
+    # ── Ambiguous / mixed ────────────────────────────────────────────────
+    ("collision",                          "Unknown"),
 ]
 
 # Tokens that indicate the annotator listed several diagnoses (a differential),
 # rather than a single top-1 answer.
-_MULTI_RE = re.compile(r"\bvs\.?\b|/|,|\bor\b", re.IGNORECASE)
+# Note: "or" is intentionally excluded — in derm free text it typically joins
+# adjectives describing *one* lesion (e.g. "inflamed or irritated SK"),
+# not separate diagnoses.  Actual differentials use "vs", "/", or ",".
+_MULTI_RE = re.compile(r"\bvs\.?\b|/|,", re.IGNORECASE)
 
 
 @dataclass
@@ -105,6 +173,7 @@ class NormDx:
 
 def _clean(s: str) -> str:
     s = s.strip().lower()
+    s = s.replace("\u2013", "-").replace("\u2014", "-")  # en-dash / em-dash → hyphen
     s = re.sub(r"\s+", " ", s)
     s = s.strip(" .;:-")
     return s
@@ -125,7 +194,7 @@ def _expand_abbrev(s: str) -> str:
 
 def _first_component(s: str) -> str:
     """For a multi-diagnosis string, return the first listed diagnosis."""
-    parts = re.split(r"\bvs\.?\b|/|,|\bor\b", s, flags=re.IGNORECASE)
+    parts = re.split(r"\bvs\.?\b|/|,", s, flags=re.IGNORECASE)
     parts = [p.strip() for p in parts if p.strip()]
     return parts[0] if parts else s
 
@@ -155,7 +224,14 @@ if __name__ == "__main__":  # quick manual check
         "BCC", "dysplastic nevus", "Lichenoid keratosis", "AK", "SCCis",
         "Blue nevus vs melanoma vs recurrent nevus", "Acne", "scar",
         "AK/HAK, SCC in situ, SCC, Benign Lichenoid Keratosis",
+        # edge cases from annotation export
+        "Inflamed or irritated seborrheic keratosis",
+        "Traumatized or inflamed melanocytic nevus",
+        "Bowen disease", "SSC", "deratofibroma",
+        "Pyogenic granuloma", "Cherry angioma", "folliculitis",
+        "Verruca vulgaris", "skin tag", "Lichen planus\u2013like keratosis",
+        "Molluscum contagiosum", "Tinea cruris", "Psoriasis",
     ]
     for s in samples:
         nd = normalize(s)
-        print(f"{s!r:55s} -> norm={nd.norm!r:35s} y16={nd.y16!r:30s} multi={nd.is_multi}")
+        print(f"{s!r:55s} -> norm={nd.norm!r:45s} y16={nd.y16!r:35s} multi={nd.is_multi}")

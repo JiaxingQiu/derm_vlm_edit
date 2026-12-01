@@ -22,7 +22,6 @@ COLUMNS = (
     ("Reliability", "perturb", "reliability", "n_correct", "n"),
     ("Text generality", "perturb", "text_generality", "n_correct", "n"),
     ("Image generality", "perturb", "image_generality", "n_correct", "n"),
-    ("Locality", "perturb", "locality", "n_correct", "n"),
     ("OOD generality", "ood", "generality", "n_fixed", "n_orig_wrong"),
     ("OOD locality", "ood", "generality", "n_kept", "n_orig_correct"),
     ("OOD accuracy before", "ood", "generality", "n_correct_before", "n"),

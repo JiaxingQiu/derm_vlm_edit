@@ -26,21 +26,15 @@ SHARED = PKG.parent / "shared"                                   # editing/share
 sys.path.insert(0, str(SHARED))
 
 import config as C
-from data_engineering.normalize_dx import normalize
+from data_engineering.normalize_dx import match_y16, normalize
 from data_engineering.build_edit_set import build as build_edit_set
 
 sys.path.insert(0, str(C.DERM_EDIT_ROOT))
 
 
 def is_correct(pred_text: str, human_norm: str, human_y16, mode: str | None = None) -> bool:
-    """Match extracted top-1 to the human answer at the selected grain."""
-    if not pred_text:
-        return False
-    p = normalize(pred_text)
-    mode = mode or C.NORM_ANSWER
-    if mode == "y16":
-        return bool(human_y16 and p.y16 and p.y16 == human_y16)
-    return bool(human_norm and p.norm == human_norm)
+    """Match extracted top-1 to the human answer.  Delegates to match_y16()."""
+    return match_y16(pred_text, human_y16) if human_y16 else False
 
 
 def resolve_layers(model, config):

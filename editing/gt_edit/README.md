@@ -7,7 +7,7 @@ Use each VLM's own prediction errors (top-1 ≠ MIDAS `y16`) as edits instead of
 1. Read each model's saved predictions on combined images.
 2. Split into **errors** (top-1 ≠ y16) and **correct** (top-1 = y16).
 3. Sample **p%** of errors as the codebook. The rest are held out.
-4. Build the codebook and evaluate the same 8 metrics as the human-edit runs.
+4. Build the codebook and evaluate the same metrics as the human-edit runs, except plain locality.
 5. Repeat for **b = 3** random draws (seeds 42, 43, 44). Report mean ± std.
 6. Sweep **p ∈ {10, 25, 50, 75, 90}**.
 
@@ -25,11 +25,12 @@ PanDerm encoder, derm scaler, dscope retrieval key, `standalone_dual`, reject pe
 | Reliability         | Sampled errors (should now match y16)      |
 | Text generality     | Same, with rephrased question              |
 | Image generality    | Same, with perturbed image                 |
-| Locality            | Correct cases (top-1 should stay the same) |
 | OOD generality      | Held-out errors that become correct        |
 | OOD locality        | Correct cases that stay correct            |
 | OOD accuracy before | Held-out pool before editing               |
 | OOD accuracy after  | Held-out pool after editing                |
+
+Plain locality is not reported. It scores the same correct cases as OOD locality, against the live pre-edit answer instead of the label. The locality JSON is still written to `perturb/`.
 
 ## Results
 

@@ -23,14 +23,16 @@ sys.path.insert(0, str(HERE.parent / "editing" / "shared"))
 
 import config as C  # noqa: E402
 from data_engineering.normalize_dx import normalize  # noqa: E402
-from extract import ANNOTATORS, MODELS, SHORT_NAME, load_annotations  # noqa: E402
+from extract import (  # noqa: E402
+    ANNOTATORS, MODELS, SHORT_NAME, load_annotations, slot_text, _blank,
+)
 from gt import load as load_gt  # noqa: E402
 
 JUDGMENTS = C.DERM_EDIT_ROOT / "data" / "normed" / "llm_judgments.json"
 
 
 def _pct(c: int, n: int) -> str:
-    return f"{c}/{n} ({c / n * 100:.1f}%)" if n else "—"
+    return f"{c / n * 100:.1f}%" if n else "—"
 
 
 def _judgments() -> dict:
@@ -72,33 +74,84 @@ def load_cases() -> pd.DataFrame:
 
     cases["annotator"] = cases["login_id"].map(SHORT_NAME)
     cases["edited"] = cases["changed"]
+
+    # top-1
     cases["model_ok"] = cases["model_y16"] == cases["gt_y16"]
     cases["after_strict"] = cases["physician_y16"].where(cases["edited"], cases["model_y16"])
     cases["after_lenient"] = cases["lenient_y16"].where(cases["edited"], cases["model_y16"])
     cases["strict_ok"] = cases["after_strict"] == cases["gt_y16"]
     cases["lenient_ok"] = cases["after_lenient"] == cases["gt_y16"]
+
+    # top-3: any of the 3 slots correct
+    rows = cases.to_dict("records")
+    model_top3, phys_top3 = [], []
+    for r in rows:
+        gt_y = r["gt_y16"]
+        m3 = any(normalize(_blank(r[f"diag_{i}_name"])).y16 == gt_y for i in (1, 2, 3))
+        p3 = any(normalize(slot_text(r, i)).y16 == gt_y for i in (1, 2, 3))
+        model_top3.append(m3)
+        phys_top3.append(p3 if r["edited"] else m3)
+    cases["model_top3_ok"] = model_top3
+    cases["after_top3_ok"] = phys_top3
     return cases
 
 
-def _metrics(g: pd.DataFrame) -> dict:
+# ── table builders ───────────────────────────────────────────────────────
+
+def _overview(g: pd.DataFrame, ok_col: str) -> dict:
     ed = g[g["edited"]]
-    out = {"Annotated cases": len(g), "Top-1 edits": len(ed)}
-    for rule, col in (("strict", "strict_ok"), ("lenient", "lenient_ok")):
-        out[f"Edit accuracy ({rule})"] = _pct(int(ed[col].sum()), len(ed))
-    for rule, col in (("strict", "strict_ok"), ("lenient", "lenient_ok")):
-        fixed = int((~ed["model_ok"] & ed[col]).sum())
-        broke = int((ed["model_ok"] & ~ed[col]).sum())
-        out[f"Fixed / broke ({rule})"] = f"{fixed} / {broke} (net {fixed - broke:+d})"
-    out["Top-1: model alone"] = _pct(int(g["model_ok"].sum()), len(g))
-    for rule, col in (("strict", "strict_ok"), ("lenient", "lenient_ok")):
-        out[f"Top-1: after edits ({rule})"] = _pct(int(g[col].sum()), len(g))
-    return out
+    n, ne = len(g), len(ed)
+    fixed = int((~ed["model_ok"] & ed[ok_col]).sum())
+    broke = int((ed["model_ok"] & ~ed[ok_col]).sum())
+    return {
+        "#1 Edits": ne,
+        "Model acc on #1 edits": _pct(int(ed["model_ok"].sum()), ne),
+        "Human acc on #1 edits": _pct(int(ed[ok_col].sum()), ne),
+        "Fixed / Broke": f"{fixed} / {broke}",
+        "All": n,
+        "Model top-1 acc on all": _pct(int(g["model_ok"].sum()), n),
+        "After edit top-1 acc on all": _pct(int(g[ok_col].sum()), n),
+        "Model top-3 acc on all": _pct(int(g["model_top3_ok"].sum()), n),
+        "After edit top-3 acc on all": _pct(int(g["after_top3_ok"].sum()), n),
+    }
 
 
-def summary(cases: pd.DataFrame, by: str | None = None) -> pd.DataFrame:
-    """One row per group of `by`, plus 'All'. Metrics are columns."""
-    rows = {} if by is None else {k: _metrics(g) for k, g in cases.groupby(by)}
-    rows["All"] = _metrics(cases)
-    table = pd.DataFrame.from_dict(rows, orient="index")
-    table.index.name = None
-    return table
+def _edit_row(ed: pd.DataFrame, ok_col: str) -> dict:
+    n = len(ed)
+    return {
+        "N": n,
+        "Model acc on #1 edits": _pct(int(ed["model_ok"].sum()), n),
+        "Human acc on #1 edits": _pct(int(ed[ok_col].sum()), n),
+    }
+
+
+def summary(cases: pd.DataFrame, by: str, mode: str = "strict") -> pd.DataFrame:
+    """One row per group of `by`, with 'All' first."""
+    ok = "strict_ok" if mode == "strict" else "lenient_ok"
+    rows = {"All": _overview(cases, ok)}
+    rows.update({k: _overview(g, ok) for k, g in cases.groupby(by)})
+    return pd.DataFrame.from_dict(rows, orient="index")
+
+
+_TYPE_LABELS = {
+    "reordered": "Reordered top-1",
+    "replaced": "Replaced top-1",
+    "reordered_and_replaced": "Reordered + replaced",
+}
+
+
+def by_edit_type(cases: pd.DataFrame) -> pd.DataFrame:
+    """One row per edit type. Columns: N, model baseline, human strict, human lenient."""
+    ed = cases[cases["edited"]]
+    rows = {}
+    for etype, label in _TYPE_LABELS.items():
+        sub = ed[ed["edit_type"] == etype]
+        if len(sub):
+            n = len(sub)
+            rows[label] = {
+                "N": n,
+                "Model acc on #1 edits": _pct(int(sub["model_ok"].sum()), n),
+                "Human acc (strict)": _pct(int(sub["strict_ok"].sum()), n),
+                "Human acc (lenient)": _pct(int(sub["lenient_ok"].sum()), n),
+            }
+    return pd.DataFrame.from_dict(rows, orient="index")

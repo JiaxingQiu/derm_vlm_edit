@@ -1,11 +1,14 @@
 """Normalize free-text dermatology diagnosis names.
 
-Human corrections in the annotation export are messy free text
+Human corrections and VLM predictions are messy free text
 (e.g. "BCC", "dysplastic nevus", "Lichenoid keratosis", "Blue nevus vs melanoma").
-This module canonicalizes them and, when confident, maps to the 16-class MIDAS
-`y16` taxonomy.  Rules are intentionally explicit and hand-curated so they can be
-documented in the paper.  Matching for the efficacy experiment primarily uses
-`norm`; `y16` is a best-effort coarse label.
+This module canonicalizes them and maps to the 16-class MIDAS `y16` taxonomy.
+
+Public API
+----------
+normalize(raw)       -> NormDx   full normalization (norm string + y16 label)
+to_y16(raw)          -> str|None shortcut: free text -> y16 label
+match_y16(pred, y16) -> bool     universal comparison for the whole project
 """
 
 from __future__ import annotations
@@ -34,6 +37,9 @@ CANON_Y16 = [
     "Melanocytic Tumor",
     "Unknown",
 ]
+
+# Case-insensitive exact lookup — guarantees canonical y16 names always round-trip.
+_Y16_EXACT = {label.lower(): label for label in CANON_Y16}
 
 # Common dermatology abbreviations and known typos -> full canonical phrase.
 # Applied token-wise after lowercasing.  Multi-word keys are handled in _expand.
@@ -200,6 +206,10 @@ def _first_component(s: str) -> str:
 
 
 def _to_y16(norm: str) -> Optional[str]:
+    # Exact canonical match first — round-tripping is structurally guaranteed.
+    if norm in _Y16_EXACT:
+        return _Y16_EXACT[norm]
+    # Substring synonym rules for clinical terms (e.g. "BCC", "dysplastic nevus").
     for substr, label in _Y16_RULES:
         if substr in norm:
             return label
@@ -213,6 +223,18 @@ def normalize(raw: str) -> NormDx:
     top1 = _first_component(cleaned) if multi else cleaned
     norm = _expand_abbrev(_clean(top1))
     return NormDx(raw=raw, norm=norm, y16=_to_y16(norm), is_multi=multi)
+
+
+def to_y16(raw: str) -> Optional[str]:
+    """Map free text to a y16 label.  Shortcut for ``normalize(raw).y16``."""
+    return normalize(raw).y16
+
+
+def match_y16(pred_text: str, target_y16: str) -> bool:
+    """Universal y16 comparison: does *pred_text* map to *target_y16*?"""
+    if not pred_text:
+        return False
+    return normalize(pred_text).y16 == target_y16
 
 
 def to_dict(nd: NormDx) -> dict:

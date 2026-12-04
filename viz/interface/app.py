@@ -49,11 +49,16 @@ _view = {
 }
 _layouts: dict = {}
 _thumbs: dict = {}
+_run_gen = 0
 
 
 def main():
-    server = ThreadingHTTPServer(("127.0.0.1", 7860), Handler)
-    print("Embedding interface at http://127.0.0.1:7860", flush=True)
+    import argparse
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--port", type=int, default=7860)
+    args = parser.parse_args()
+    server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
+    print(f"Embedding interface at http://127.0.0.1:{args.port}", flush=True)
     server.serve_forever()
 
 
@@ -109,6 +114,9 @@ def _subset(df, encoded, count):
 
 def run_stream(body: dict, send):
     """Run with progress updates. ``send(text)`` pushes an SSE line."""
+    global _run_gen
+    _run_gen += 1
+    gen = _run_gen
     encoder = str(body.get("encoder", "")).strip().lower()
     mode = str(body.get("mode", "")).strip().lower()
     layout = str(body.get("layout", "")).strip().lower()
@@ -124,6 +132,9 @@ def run_stream(body: dict, send):
         waiting_text = ", ".join(f"{item['encoder']} {item['mode']}" for item in waiting)
         send(json.dumps({"error": f"{encoder} {mode} is not in the cache yet. Still encoding: {waiting_text}."}))
         return
+
+    def stale():
+        return _run_gen != gen
 
     send(json.dumps({"progress": "Loading embeddings."}))
     df = cases(mode)
@@ -145,10 +156,16 @@ def run_stream(body: dict, send):
     else:
         send(json.dumps({"progress": f"Finding {K} nearest neighbors for {len(df)} images."}))
         idx, dist = knn(encoded, K)
+        if stale():
+            return
         send(json.dumps({"progress": f"Computing {layout} layout for {len(df)} images. This can take a minute."}))
         xy = project(encoded, layout, seed=SEED, k=K, idx=idx, dist=dist)
+        if stale():
+            return
         _layouts[key] = (xy, idx, dist)
 
+    if stale():
+        return
     send(json.dumps({"progress": "Building the plot."}))
     colors_arr, legend = _paint(df[color].astype(str))
     figure, marker = _figure(
@@ -220,15 +237,13 @@ def click(i: int):
         other = df.iloc[int(neighbor)]
         cards.append({
             "src": f"/thumb/{int(neighbor)}",
-            "caption": f"{float(distance):.1f} · {_caption(other, short=True)}{_marks(row, other)}",
+            "caption": f"{float(distance):.1f} · {_caption(other)}{_marks(row, other)}",
         })
     return {"cards": cards}
 
 
-def _caption(row, short=False) -> str:
+def _caption(row) -> str:
     import html
-    if short:
-        return html.escape(str(row.y16))
     return (
         f"<b>{html.escape(str(row.case_id))}</b><br>{html.escape(str(row.y16))}"
         f"<br>{html.escape(str(row.x_skintype))} · {html.escape(str(row.x_location))}"

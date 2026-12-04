@@ -57,10 +57,23 @@ def show(df, xy, idx, dist, *, encoder: str, layout: str, color: str = "y16", dr
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(page)
     print(f"[plot] {path}")
-
-    if _in_notebook():
-        return _frame(page)
+    _display(path)
     return figure
+
+
+def _display(path):
+    """Show the interactive HTML in a notebook iframe (no-op outside notebooks)."""
+    try:
+        from IPython.display import display, HTML
+        # Use relative path from the notebook (viz/) to the output (viz/out/)
+        rel = "out/" + path.name
+        display(HTML(
+            f'<iframe src="{rel}" width="100%" height="820" '
+            f'style="border:1px solid #ddd;border-radius:6px" '
+            f'sandbox="allow-scripts allow-same-origin"></iframe>'
+        ))
+    except Exception:
+        pass
 
 
 def _paint(labels):
@@ -101,6 +114,7 @@ def _figure(df, xy, idx, color, draw_edges, title):
         text=text, hovertemplate="%{text}<extra></extra>",
         showlegend=False,
     ))
+    marker = len(figure.data) - 1
     figure.add_trace(go.Scatter(
         x=[], y=[], mode="markers",
         marker=dict(size=_FOCUS, line=dict(width=1, color="#222")),
@@ -115,7 +129,7 @@ def _figure(df, xy, idx, color, draw_edges, title):
         xaxis=dict(visible=False),
         yaxis=dict(visible=False, scaleanchor="x"),
     )
-    return figure, len(figure.data) - 1
+    return figure, marker
 
 
 def _segments(xy, idx):
@@ -153,29 +167,6 @@ def _thumbs(df, size=144):
     CACHE.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(path, case_id=np.array(ids), jpeg=np.array(jpegs, dtype=object))
     return jpegs
-
-
-def _frame(page: str):
-    """Show the saved page inside the notebook, so the dashed lines can be drawn."""
-    import anywidget
-    import traitlets
-
-    class _View(anywidget.AnyWidget):
-        _esm = """
-        function render({ model, el }) {
-          const frame = document.createElement("iframe");
-          frame.style.width = "100%";
-          frame.style.height = "980px";
-          frame.style.border = "0";
-          const blob = new Blob([model.get("page")], {type: "text/html"});
-          frame.src = URL.createObjectURL(blob);
-          el.appendChild(frame);
-        }
-        export default { render };
-        """
-        page = traitlets.Unicode().tag(sync=True)
-
-    return _View(page=page)
 
 
 def _marks(row, other) -> str:
@@ -229,15 +220,6 @@ def _page(figure, marker, df, thumbs, idx, dist, colors, legends, color, xy) -> 
     return page.replace("</body>", _PAGE.replace("__DATA__", json.dumps(payload)) + "</body>")
 
 
-def _in_notebook() -> bool:
-    try:
-        from IPython import get_ipython
-    except ImportError:
-        return False
-    shell = get_ipython()
-    return shell is not None and shell.__class__.__name__ == "ZMQInteractiveShell"
-
-
 _PAGE = r"""
 <style>
   #wrap { position: relative; }
@@ -289,7 +271,7 @@ function render(i) {
   const head = `<b>${point.case_id}</b><br>${point.y16}<br>${point.skin} · ${point.site}`;
   const neighbors = point.neighbors.map((neighbor, rank) => {
     const other = DATA.points[neighbor.i];
-    return card(rank + 1, other, `${neighbor.dist} · ${other.y16}${neighbor.mark}`);
+    return card(rank + 1, other, `${neighbor.dist} · <b>${other.case_id}</b><br>${other.y16}<br>${other.skin} · ${other.site}${neighbor.mark}`);
   }).join("");
   document.getElementById("panel").innerHTML = `<div class="row">${card(0, point, head)}${neighbors}</div>`;
 }
@@ -326,7 +308,9 @@ function drawLines(i) {
   svg.innerHTML = lines;
 }
 function indexOf(point) {
-  if (!point || point.curveNumber !== DATA.marker) return null;
+  if (!point) return null;
+  if (point.curveNumber === DATA.highlight && point.customdata != null) return point.customdata;
+  if (point.curveNumber !== DATA.marker) return null;
   const index = point.pointNumber != null ? point.pointNumber : point.pointIndex;
   return index == null ? null : index;
 }
@@ -339,6 +323,7 @@ function showHighlight(i) {
   return after(Plotly.restyle("embedmap", {
     x: [ids.map((j) => DATA.points[j].x)],
     y: [ids.map((j) => DATA.points[j].y)],
+    customdata: [ids],
     "marker.size": [ids.map((_, rank) => rank === 0 ? DATA.focus : DATA.near)],
     "marker.color": [ids.map((j) => DATA.colors[column][j])],
   }, [DATA.highlight]));
@@ -390,30 +375,34 @@ colorby.onchange = () => {
   if (hovering >= 0) showHighlight(hovering).then(() => drawLines(hovering));
 };
 legend(column);
-const plot = document.getElementById("embedmap");
 let pointClick = false;
-plot.on("plotly_hover", (event) => {
-  if (pinned >= 0) return;
-  const index = indexOf(event.points && event.points[0]);
-  if (index == null || index === hovering) return;
-  apply(index);
-});
-plot.on("plotly_click", (event) => {
-  const index = indexOf(event.points && event.points[0]);
-  if (index == null) return;
-  pointClick = true;
-  pin(index);
-});
-plot.addEventListener("click", () => {
-  setTimeout(() => {
-    if (pointClick) { pointClick = false; return; }
-    if (pinned >= 0) release();
-  }, 0);
-});
+function bind() {
+  const plot = document.getElementById("embedmap");
+  if (!plot || !plot.on) { setTimeout(bind, 50); return; }
+  plot.on("plotly_hover", (event) => {
+    if (pinned >= 0) return;
+    const index = indexOf(event.points && event.points[0]);
+    if (index == null || index === hovering) return;
+    apply(index);
+  });
+  plot.on("plotly_click", (event) => {
+    const index = indexOf(event.points && event.points[0]);
+    if (index == null) return;
+    pointClick = true;
+    pin(index);
+  });
+  plot.addEventListener("click", () => {
+    setTimeout(() => {
+      if (pointClick) { pointClick = false; return; }
+      if (pinned >= 0) release();
+    }, 0);
+  });
+  plot.on("plotly_relayout", () => { if (hovering >= 0) drawLines(hovering); });
+}
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && pinned >= 0) release();
 });
-plot.on("plotly_relayout", () => { if (hovering >= 0) drawLines(hovering); });
 window.addEventListener("resize", () => { if (hovering >= 0) drawLines(hovering); });
+bind();
 </script>
 """

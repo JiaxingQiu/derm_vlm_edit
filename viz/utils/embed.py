@@ -18,11 +18,8 @@ def embed(df, encoder: str, *, batch_size: int = 8, device: str | None = None) -
 
     A later call with the same encoder and mode reuses ``viz/.cache`` whenever
     every requested case is already there, including a subset of a full run.
+    The cache is checked before any encoder import, so a hit stays on CPU.
     """
-    import torch
-    from PIL import Image
-    from reasonedit.encoders import get_image_encoder
-
     name = encoder.strip().lower()
     mode = str(df["image_mode"].iloc[0])
     ids = df["case_id"].astype(str).tolist()
@@ -30,6 +27,10 @@ def embed(df, encoder: str, *, batch_size: int = 8, device: str | None = None) -
     if cached is not None:
         print(f"[embed] cache hit {name} {mode}: {cached.shape}")
         return cached
+
+    import torch
+    from PIL import Image
+    from reasonedit.encoders import get_image_encoder
 
     device = device or ("cuda" if torch.cuda.is_available() else "cpu")
     if str(device).startswith("cpu"):

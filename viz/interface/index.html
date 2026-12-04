@@ -54,6 +54,7 @@
     let focus = 24;
     let pointClick = false;
     let column = "y16";
+    let runController = null;
 
     function fill(select, options, value) {
       select.innerHTML = "";
@@ -175,8 +176,10 @@
     });
 
     async function run() {
+      if (runController) runController.abort();
+      runController = new AbortController();
+      const signal = runController.signal;
       say("Starting.");
-      document.getElementById("run").disabled = true;
       pinned = -1;
       hovering = -1;
       document.getElementById("links").innerHTML = "";
@@ -193,6 +196,7 @@
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(body),
+          signal,
         });
         const reader = response.body.getReader();
         const decoder = new TextDecoder();
@@ -226,8 +230,9 @@
         bind();
         plotted = true;
         say(final.status);
-      } finally {
-        document.getElementById("run").disabled = false;
+      } catch (e) {
+        if (e.name === "AbortError") return;
+        say("Request failed: " + e.message, true);
       }
     }
 

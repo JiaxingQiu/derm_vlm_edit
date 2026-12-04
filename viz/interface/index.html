@@ -205,9 +205,8 @@
         const y1 = plotBox.top - origin.top + py;
         const x2 = box.left + box.width / 2 - origin.left;
         const y2 = box.top - origin.top;
-        const c = colors[index];
-        const w = slot === 0 ? 1.8 : 1.1;
-        lines += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${c}" stroke-width="${w}" stroke-dasharray="5 4"/>`;
+        const w = slot === 0 ? 1.5 : 0.9;
+        lines += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#aaa" stroke-width="${w}" stroke-dasharray="5 4"/>`;
       });
       // Re-embed neighbor lines (right panel)
       reembedNeighbors.forEach((index, slot) => {
@@ -461,13 +460,14 @@
       const x2 = ox + xa._offset + xa.l2p(newXy[0]);
       const y2 = oy + ya._offset + ya.l2p(newXy[1]);
       const angle = Math.atan2(y2 - y1, x2 - x1);
-      const hl = 12, hw = 5;
-      const ax1 = x2 - hl * Math.cos(angle - 0.35);
-      const ay1 = y2 - hl * Math.sin(angle - 0.35);
-      const ax2 = x2 - hl * Math.cos(angle + 0.35);
-      const ay2 = y2 - hl * Math.sin(angle + 0.35);
-      const arrow = document.getElementById("links");
-      arrow.innerHTML += `<polygon points="${x2},${y2} ${ax1},${ay1} ${ax2},${ay2}" fill="#e63946"/>`;
+      const hl = 18, spread = 0.4;
+      const ax1 = x2 - hl * Math.cos(angle - spread);
+      const ay1 = y2 - hl * Math.sin(angle - spread);
+      const ax2 = x2 - hl * Math.cos(angle + spread);
+      const ay2 = y2 - hl * Math.sin(angle + spread);
+      const svg = document.getElementById("links");
+      svg.innerHTML += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#e63946" stroke-width="2.5"/>`;
+      svg.innerHTML += `<polygon points="${x2},${y2} ${ax1},${ay1} ${ax2},${ay2}" fill="#e63946"/>`;
     }
 
     // Re-embed

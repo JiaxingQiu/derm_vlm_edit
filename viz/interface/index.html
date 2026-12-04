@@ -195,6 +195,12 @@
       const plotBox = plotEl.getBoundingClientRect();
 
       let lines = "";
+      // Black circle ring on the selected dot
+      const [sx, sy] = pixel(i);
+      const sxAbs = plotBox.left - origin.left + sx;
+      const syAbs = plotBox.top - origin.top + sy;
+      lines += `<circle cx="${sxAbs}" cy="${syAbs}" r="${focus / 2 + 1}" fill="none" stroke="#222" stroke-width="2"/>`;
+
       // Original neighbor lines (bottom panel)
       const slots = [i, ...neighbors[i]];
       slots.forEach((index, slot) => {
@@ -206,10 +212,11 @@
         const y1 = plotBox.top - origin.top + py;
         const x2 = box.left + box.width / 2 - origin.left;
         const y2 = box.top - origin.top;
-        const w = slot === 0 ? 1.5 : 0.9;
-        lines += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#aaa" stroke-width="${w}" stroke-dasharray="5 4"/>`;
+        const w = slot === 0 ? 2 : 1.2;
+        const c = slot === 0 ? "#666" : "#aaa";
+        lines += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${c}" stroke-width="${w}" stroke-dasharray="6 4"/>`;
       });
-      // Re-embed neighbor lines (right panel)
+      // Re-embed neighbor lines (right panel) — same style but red
       reembedNeighbors.forEach((index, slot) => {
         const card = document.getElementById("recard-" + slot);
         if (!card) return;
@@ -219,7 +226,7 @@
         const y1 = plotBox.top - origin.top + py;
         const x2 = box.left + box.width / 2 - origin.left;
         const y2 = box.top - origin.top;
-        lines += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#e63946" stroke-width="1.2" stroke-dasharray="4 3"/>`;
+        lines += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#e63946" stroke-width="1.2" stroke-dasharray="6 4"/>`;
       });
 
       // Arrow from original dot to ★ and dashed line from ★ to edited thumbnail

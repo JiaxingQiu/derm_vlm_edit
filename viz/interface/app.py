@@ -46,19 +46,24 @@ _view = {
     "idx": None,
     "dist": None,
     "marker": 0,
+    "encoded": None,
+    "xy": None,
+    "encoder_name": None,
 }
 _layouts: dict = {}
 _thumbs: dict = {}
 _run_gen = 0
+_encoder_cache: dict = {}  # name -> loaded model
 
 
 def main():
     import argparse
     parser = argparse.ArgumentParser()
+    parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=7860)
     args = parser.parse_args()
-    server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
-    print(f"Embedding interface at http://127.0.0.1:{args.port}", flush=True)
+    server = ThreadingHTTPServer((args.host, args.port), Handler)
+    print(f"Embedding interface at http://{args.host}:{args.port}", flush=True)
     server.serve_forever()
 
 
@@ -172,7 +177,9 @@ def run_stream(body: dict, send):
         df, xy, idx, colors_arr, layout == "knn",
         title=f"{encoder} · {mode} · {layout}",
     )
-    _view.update(df=df, idx=idx, dist=dist, marker=marker, color=color)
+    _view.update(df=df, idx=idx, dist=dist, marker=marker, color=color,
+                 encoded=encoded, xy=np.asarray(xy, dtype=np.float64),
+                 encoder_name=encoder)
     table = purity(df, idx).set_index("attribute")
     diagnosis = table.loc["y16"]
     skin = table.loc["x_skintype"]
@@ -250,6 +257,89 @@ def _caption(row) -> str:
     )
 
 
+def _fullimg(i: int) -> bytes:
+    """Return a larger JPEG for the editor canvas (512px)."""
+    path = str(_view["df"].iloc[i]["path"])
+    image = Image.open(path).convert("RGB")
+    image.thumbnail((512, 512))
+    buffer = io.BytesIO()
+    image.save(buffer, format="JPEG", quality=85)
+    image.close()
+    return buffer.getvalue()
+
+
+def _get_encoder(name: str):
+    """Lazy-load and cache an encoder model on GPU."""
+    if name in _encoder_cache:
+        return _encoder_cache[name]
+    import torch
+    from reasonedit.encoders import get_image_encoder
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    print(f"[reembed] loading {name} on {device}", flush=True)
+    model = get_image_encoder(name, device=device)
+    _encoder_cache[name] = model
+    return model
+
+
+def reembed(jpeg_bytes: bytes) -> dict:
+    """Encode an edited image and find its position among the existing points."""
+    encoded = _view.get("encoded")
+    xy = _view.get("xy")
+    encoder_name = _view.get("encoder_name")
+    df = _view.get("df")
+    if encoded is None or xy is None or encoder_name is None or df is None:
+        return {"error": "Run a view first."}
+
+    pil = Image.open(io.BytesIO(jpeg_bytes)).convert("RGB")
+    model = _get_encoder(encoder_name)
+    import torch
+    with torch.no_grad():
+        vec = model.encode([pil]).detach().cpu().numpy().astype(np.float32)[0]
+    pil.close()
+
+    # L2 distances to every existing point
+    diffs = encoded - vec[None, :]
+    dists = np.sqrt((diffs ** 2).sum(axis=1))
+    nn_idx = np.argsort(dists)[:K]
+    nn_dist = dists[nn_idx]
+
+    # Project into 2D: weighted centroid of k nearest neighbors
+    weights = 1.0 / (nn_dist + 1e-8)
+    weights /= weights.sum()
+    new_xy = (weights[:, None] * xy[nn_idx]).sum(axis=0).tolist()
+
+    # Original point index
+    orig_idx = int(np.argmin(dists))
+    orig_xy = xy[orig_idx].tolist()
+    l2_shift = float(np.linalg.norm(vec - encoded[orig_idx]))
+
+    # Neighbor cards (compare against the original point for same-diagnosis labels)
+    import html as html_lib
+    orig_row = df.iloc[orig_idx]
+    cards = []
+    for j, d in zip(nn_idx.tolist(), nn_dist.tolist()):
+        row = df.iloc[j]
+        mark = _marks(orig_row, row)
+        cards.append({
+            "src": f"/thumb/{j}",
+            "caption": (
+                f"{d:.1f} · <b>{html_lib.escape(str(row.case_id))}</b>"
+                f"<br>{html_lib.escape(str(row.y16))}"
+                f"<br>{html_lib.escape(str(row.x_skintype))} · {html_lib.escape(str(row.x_location))}"
+                f"{mark}"
+            ),
+        })
+
+    return {
+        "new_xy": new_xy,
+        "orig_xy": orig_xy,
+        "orig_idx": orig_idx,
+        "l2_shift": round(l2_shift, 2),
+        "neighbors": nn_idx.tolist(),
+        "cards": cards,
+    }
+
+
 def _jpeg(i: int) -> bytes:
     path = str(_view["df"].iloc[i]["path"])
     cached = _thumbs.get(path)
@@ -282,13 +372,30 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError:
                 i = -1
             self._json(click(i))
+        elif path.path == "/api/fullimg":
+            try:
+                i = int(parse_qs(path.query).get("i", ["-1"])[0])
+            except ValueError:
+                i = -1
+            df = _view.get("df")
+            if df is None or i < 0 or i >= len(df):
+                self.send_error(404)
+            else:
+                self._bytes(_fullimg(i), "image/jpeg")
         elif path.path.startswith("/thumb/"):
             self._thumb(path.path)
         else:
             self.send_error(404)
 
     def do_POST(self):
-        if urlparse(self.path).path != "/api/run":
+        url = urlparse(self.path).path
+        if url == "/api/reembed":
+            length = int(self.headers.get("Content-Length", "0"))
+            jpeg_bytes = self.rfile.read(length)
+            result = reembed(jpeg_bytes)
+            self._json(result)
+            return
+        if url != "/api/run":
             self.send_error(404)
             return
         length = int(self.headers.get("Content-Length", "0"))

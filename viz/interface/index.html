@@ -5,22 +5,54 @@
   <title>Embedding space</title>
   <script src="/plotly.js"></script>
   <style>
+    * { box-sizing: border-box; }
     body { margin: 0; font: 14px sans-serif; color: #222; }
     header { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: end; padding: 12px 16px; }
     label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #444; }
     select, input { font: 14px sans-serif; padding: 4px 6px; }
-    button { font: 14px sans-serif; padding: 6px 16px; }
+    button { font: 14px sans-serif; padding: 6px 16px; cursor: pointer; }
     #status { padding: 0 16px 8px; color: #444; }
     #status.error { color: #a32020; }
     #legend { padding: 0 16px 8px; }
+
+    /* Two-column: plot 2/3, editor 1/3 */
+    #main { display: flex; gap: 0; position: relative; }
+    #left { flex: 2; min-width: 0; }
     #stage { position: relative; }
     #plot { width: 100%; }
-    #links { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; }
-    #panel { margin: 8px 24px 28px; font-family: sans-serif; }
+    #links { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; z-index: 10; }
+
+    /* Original neighbor thumbnails */
+    #panel { margin: 8px 24px 16px; font-family: sans-serif; }
     #panel .row { display: flex; flex-wrap: nowrap; gap: 8px; align-items: flex-start; overflow-x: auto; }
     #panel figure { margin: 0; width: 104px; flex: 0 0 104px; }
     #panel img { width: 104px; height: 104px; object-fit: cover; border-radius: 6px; background: #eee; border: 2px solid transparent; }
     #panel figcaption { font-size: 11px; line-height: 1.3; margin-top: 4px; }
+
+    /* Editor panel — 1/3 width, single column: image on top, controls, then re-embed results */
+    #editor { flex: 1; border-left: 1px solid #ddd; padding: 12px; display: flex; flex-direction: column; gap: 10px; overflow-y: auto; max-height: calc(100vh - 60px); }
+    #editor.empty #ed-body { display: none; }
+    #editor.empty #ed-placeholder { display: block; }
+    #editor:not(.empty) #ed-placeholder { display: none; }
+    #ed-placeholder { color: #999; font-size: 13px; padding: 20px 0; }
+    #editor h3 { margin: 0; font-size: 14px; }
+    #editor .info { font-size: 12px; color: #555; line-height: 1.4; }
+    .canvas-wrap { position: relative; width: 180px; background: #111; border-radius: 6px; overflow: hidden; }
+    .canvas-wrap canvas { display: block; width: 180px; }
+    #crop-box { position: absolute; border: 2px dashed #fff; pointer-events: none; box-shadow: 0 0 0 9999px rgba(0,0,0,0.35); }
+    .slider-row { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+    .slider-row span.lbl { width: 80px; flex-shrink: 0; }
+    .slider-row input[type=range] { flex: 1; }
+    .slider-row .val { width: 32px; text-align: right; color: #666; flex-shrink: 0; }
+    .btn-row { display: flex; gap: 6px; flex-wrap: wrap; }
+    .btn-row button { font-size: 12px; padding: 4px 10px; }
+    .btn-green { background: #1a7f37; color: #fff; border: none; border-radius: 4px; padding: 6px 14px !important; font-size: 13px !important; }
+    #re-status { font-size: 12px; color: #444; min-height: 16px; }
+    #re-result { font-size: 12px; line-height: 1.5; }
+    #re-cards { display: flex; flex-wrap: wrap; gap: 6px; }
+    #re-cards figure { margin: 0; width: 80px; flex: 0 0 80px; }
+    #re-cards img { width: 80px; height: 80px; object-fit: cover; border-radius: 4px; background: #eee; }
+    #re-cards figcaption { font-size: 10px; line-height: 1.3; margin-top: 2px; }
   </style>
 </head>
 <body>
@@ -34,98 +66,162 @@
   </header>
   <div id="status">Loading the list of cached embeddings.</div>
   <div id="legend"></div>
-  <div id="stage">
-    <div id="plot"></div>
+  <div id="main">
     <svg id="links"></svg>
-    <div id="panel"><p id="hint" style="color:#666">Hover previews the thumbnails. Click a dot to pin them. Click empty plot to release.</p></div>
+    <div id="left">
+      <div id="stage">
+        <div id="plot"></div>
+        <div id="panel"><p id="hint" style="color:#666">Hover previews the thumbnails. Click a dot to pin them. Click empty plot to release.</p></div>
+      </div>
+    </div>
+    <div id="editor" class="empty">
+      <h3>✏️ Edit &amp; Re-embed</h3>
+      <p id="ed-placeholder">Click a dot on the plot to load it here.</p>
+      <div id="ed-body">
+        <div class="info" id="ed-info"></div>
+        <div class="canvas-wrap" id="canvas-wrap">
+          <canvas id="ed-canvas" width="512" height="512"></canvas>
+          <div id="crop-box" style="display:none"></div>
+        </div>
+        <div class="slider-row">
+          <span class="lbl">Temperature</span>
+          <input type="range" id="sl-temp" min="-100" max="100" value="0" step="1">
+          <span class="val" id="v-temp">0</span>
+        </div>
+        <div class="slider-row">
+          <span class="lbl">Brightness</span>
+          <input type="range" id="sl-bright" min="-100" max="100" value="0" step="1">
+          <span class="val" id="v-bright">0</span>
+        </div>
+        <div class="slider-row">
+          <span class="lbl">Blur</span>
+          <input type="range" id="sl-blur" min="0" max="20" value="0" step="1">
+          <span class="val" id="v-blur">0</span>
+        </div>
+        <div class="btn-row">
+          <button id="crop-btn">Crop ✂</button>
+          <button id="crop-reset">Reset crop</button>
+          <button id="ed-reset">Reset all</button>
+        </div>
+        <button class="btn-green" id="ed-reembed">Re-embed ▶</button>
+        <div id="re-status"></div>
+        <div id="re-result"></div>
+        <div id="re-cards"></div>
+      </div>
+    </div>
   </div>
+
   <script>
-    const status = document.getElementById("status");
+    /* ── state ── */
+    const statusEl = document.getElementById("status");
     const hint = document.getElementById("hint").outerHTML;
-    let marker = 0;
+    let marker = 0, highlightTrace = -1;
     let plotted = false;
-    let pinned = -1;
-    let hovering = -1;
-    let neighbors = [];
-    let xy = [];
-    let colors = [];
-    let base = 7;
-    let near = 16;
-    let focus = 24;
-    let pointClick = false;
-    let column = "y16";
+    let pinned = -1, hovering = -1;
+    let neighbors = [], xy = [], colors = [];
+    let base = 7, near = 16, focus = 24;
+    let pointClick = false, column = "y16";
     let runController = null;
 
+    /* ── editor state ── */
+    const edCanvas = document.getElementById("ed-canvas");
+    const edCtx = edCanvas.getContext("2d");
+    let edImg = null;
+    let edIndex = -1;
+    let cropMode = false;
+    let cropRect = null;
+    let dragging = false, dragStart = null;
+    let reembedMarker = -1;
+    let reembedNeighbors = [];
+
+    /* ── helpers ── */
     function fill(select, options, value) {
       select.innerHTML = "";
       options.forEach(([val, label]) => {
-        const option = document.createElement("option");
-        option.value = val;
-        option.textContent = label;
-        option.selected = val === value;
-        select.appendChild(option);
+        const opt = document.createElement("option");
+        opt.value = val; opt.textContent = label; opt.selected = val === value;
+        select.appendChild(opt);
       });
     }
-
-    function say(text, isError) {
-      status.textContent = text;
-      status.className = isError ? "error" : "";
-    }
+    function say(text, isError) { statusEl.textContent = text; statusEl.className = isError ? "error" : ""; }
 
     function indexOf(point) {
       if (!point) return null;
       if (point.curveNumber != null && point.curveNumber !== marker) return null;
-      const index = point.pointNumber != null ? point.pointNumber : point.pointIndex;
-      return index == null ? null : index;
+      const i = point.pointNumber != null ? point.pointNumber : point.pointIndex;
+      return i == null ? null : i;
     }
 
-    function sizesFor(i) {
+    /* ── plot interaction ── */
+    function sizesFor(i, extraLarge) {
+      extraLarge = extraLarge || [];
       const close = new Set(neighbors[i]);
-      return xy.map((_, j) => j === i ? focus : close.has(j) ? near : base);
+      const extra = new Set(extraLarge);
+      return xy.map((_, j) => {
+        if (j === i) return focus;
+        if (extra.has(j)) return near;
+        if (close.has(j)) return near;
+        return base;
+      });
     }
-
-    function enlarge(i) {
-      const done = Plotly.restyle("plot", { "marker.size": [sizesFor(i)] }, [marker]);
-      return done && done.then ? done : Promise.resolve();
+    function enlarge(i, extraLarge) {
+      const d = Plotly.restyle("plot", { "marker.size": [sizesFor(i, extraLarge)] }, [marker]);
+      return d && d.then ? d : Promise.resolve();
     }
-
-    function release() {
-      pinned = -1;
-      hovering = -1;
-      document.getElementById("links").innerHTML = "";
-      document.getElementById("panel").innerHTML = hint;
+    function resetSizes() {
       if (plotted) Plotly.restyle("plot", { "marker.size": [xy.map(() => base)] }, [marker]);
     }
-
+    function release() {
+      pinned = -1; hovering = -1;
+      reembedNeighbors = [];
+      document.getElementById("links").innerHTML = "";
+      document.getElementById("panel").innerHTML = hint;
+      resetSizes();
+    }
     function pixel(i) {
       const gd = document.getElementById("plot");
-      const xa = gd._fullLayout.xaxis;
-      const ya = gd._fullLayout.yaxis;
+      const xa = gd._fullLayout.xaxis, ya = gd._fullLayout.yaxis;
       return [xa._offset + xa.l2p(xy[i][0]), ya._offset + ya.l2p(xy[i][1])];
     }
 
     function drawLines(i) {
-      const stage = document.getElementById("stage");
+      const main = document.getElementById("main");
       const svg = document.getElementById("links");
-      const plot = document.getElementById("plot");
-      svg.setAttribute("width", stage.scrollWidth);
-      svg.setAttribute("height", stage.scrollHeight);
-      const origin = stage.getBoundingClientRect();
-      const plotBox = plot.getBoundingClientRect();
+      const plotEl = document.getElementById("plot");
+      svg.setAttribute("width", main.scrollWidth);
+      svg.setAttribute("height", main.scrollHeight);
+      const origin = main.getBoundingClientRect();
+      const plotBox = plotEl.getBoundingClientRect();
+
+      let lines = "";
+      // Original neighbor lines (bottom panel)
       const slots = [i, ...neighbors[i]];
-      svg.innerHTML = slots.map((index, slot) => {
+      slots.forEach((index, slot) => {
         const card = document.getElementById("card-" + slot);
-        if (!card) return "";
+        if (!card) return;
         const [px, py] = pixel(index);
         const box = card.getBoundingClientRect();
         const x1 = plotBox.left - origin.left + px;
         const y1 = plotBox.top - origin.top + py;
         const x2 = box.left + box.width / 2 - origin.left;
         const y2 = box.top - origin.top;
-        const color = colors[index];
-        const width = slot === 0 ? 1.8 : 1.1;
-        return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${color}" stroke-width="${width}" stroke-dasharray="5 4"/>`;
-      }).join("");
+        const c = colors[index];
+        const w = slot === 0 ? 1.8 : 1.1;
+        lines += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${c}" stroke-width="${w}" stroke-dasharray="5 4"/>`;
+      });
+      // Re-embed neighbor lines (right panel)
+      reembedNeighbors.forEach((index, slot) => {
+        const card = document.getElementById("recard-" + slot);
+        if (!card) return;
+        const [px, py] = pixel(index);
+        const box = card.getBoundingClientRect();
+        const x1 = plotBox.left - origin.left + px;
+        const y1 = plotBox.top - origin.top + py;
+        const x2 = box.left + box.width / 2 - origin.left;
+        const y2 = box.top - origin.top;
+        lines += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#e63946" stroke-width="1.2" stroke-dasharray="4 3"/>`;
+      });
+      svg.innerHTML = lines;
     }
 
     function renderCards(cards) {
@@ -135,55 +231,299 @@
           `<figure id="card-${slot}"><img src="${card.src}"><figcaption>${card.caption}</figcaption></figure>`
         ).join("") + '</div>';
     }
-
     async function preview(i) {
       hovering = i;
-      const response = await fetch("/api/click?i=" + i);
-      const data = await response.json();
+      const r = await fetch("/api/click?i=" + i);
+      const data = await r.json();
       if (hovering !== i) return;
       renderCards(data.cards);
-      enlarge(i).then(() => drawLines(i));
+      enlarge(i, reembedNeighbors).then(() => drawLines(i));
     }
-
     function pin(i) {
+      if (pinned === i) return;
       pinned = i;
+      reembedNeighbors = [];
+      clearReembedMarker();
       preview(i);
+      openEditor(i);
     }
-
     function bind() {
-      const plot = document.getElementById("plot");
-      plot.on("plotly_hover", (event) => {
+      const plotEl = document.getElementById("plot");
+      plotEl.on("plotly_hover", (ev) => {
         if (pinned >= 0) return;
-        const index = indexOf(event.points && event.points[0]);
-        if (index == null || index === hovering) return;
-        preview(index);
+        const i = indexOf(ev.points && ev.points[0]);
+        if (i == null || i === hovering) return;
+        preview(i);
       });
-      plot.on("plotly_click", (event) => {
-        const index = indexOf(event.points && event.points[0]);
-        if (index == null) return;
+      plotEl.on("plotly_click", (ev) => {
+        const i = indexOf(ev.points && ev.points[0]);
+        if (i == null) return;
         pointClick = true;
-        pin(index);
+        pin(i);
       });
-      plot.on("plotly_relayout", () => { if (pinned >= 0) drawLines(pinned); });
+      plotEl.on("plotly_relayout", () => { if (pinned >= 0) drawLines(pinned); });
     }
-
     document.getElementById("plot").addEventListener("click", () => {
-      if (pointClick) {
-        pointClick = false;
-        return;
-      }
+      if (pointClick) { pointClick = false; return; }
       if (pinned >= 0) release();
     });
 
+    /* ── editor ── */
+    function openEditor(i) {
+      edIndex = i;
+      const ed = document.getElementById("editor");
+      ed.classList.remove("empty");
+      document.getElementById("ed-info").innerHTML =
+        `<b>Point ${i}</b> — edit non-pathological features, then Re-embed to see how the position shifts.`;
+      resetSliders();
+      clearReembed();
+      cropMode = false; cropRect = null;
+      edCanvas.style.cursor = "default";
+      document.getElementById("crop-box").style.display = "none";
+      document.getElementById("crop-btn").textContent = "Crop ✂";
+      edImg = new window.Image();
+      edImg.crossOrigin = "anonymous";
+      edImg.onload = () => {
+        edCanvas.width = edImg.naturalWidth;
+        edCanvas.height = edImg.naturalHeight;
+        drawEditor();
+      };
+      edImg.src = "/api/fullimg?i=" + i;
+    }
+    function resetSliders() {
+      ["sl-temp", "sl-bright", "sl-blur"].forEach(id => { document.getElementById(id).value = 0; });
+      ["v-temp", "v-bright", "v-blur"].forEach(id => { document.getElementById(id).textContent = "0"; });
+    }
+    function clearReembed() {
+      document.getElementById("re-status").textContent = "";
+      document.getElementById("re-result").innerHTML = "";
+      document.getElementById("re-cards").innerHTML = "";
+      reembedNeighbors = [];
+    }
+
+    function drawEditor() {
+      if (!edImg) return;
+      const w = edImg.naturalWidth, h = edImg.naturalHeight;
+      edCanvas.width = w; edCanvas.height = h;
+      const temp = parseInt(document.getElementById("sl-temp").value);
+      const bright = parseInt(document.getElementById("sl-bright").value);
+      const blur = parseInt(document.getElementById("sl-blur").value);
+
+      const tmpC = document.createElement("canvas");
+      tmpC.width = w; tmpC.height = h;
+      const tmpCtx = tmpC.getContext("2d");
+      if (blur > 0) tmpCtx.filter = `blur(${blur}px)`;
+      tmpCtx.drawImage(edImg, 0, 0);
+      tmpCtx.filter = "none";
+
+      const imgData = tmpCtx.getImageData(0, 0, w, h);
+      const d = imgData.data;
+      for (let p = 0; p < d.length; p += 4) {
+        let r = d[p], g = d[p+1], b = d[p+2];
+        const tShift = temp * 0.6;
+        r = Math.max(0, Math.min(255, r + tShift));
+        b = Math.max(0, Math.min(255, b - tShift));
+        const bShift = bright * 1.2;
+        r = Math.max(0, Math.min(255, r + bShift));
+        g = Math.max(0, Math.min(255, g + bShift));
+        b = Math.max(0, Math.min(255, b + bShift));
+        d[p] = r; d[p+1] = g; d[p+2] = b;
+      }
+      edCtx.putImageData(imgData, 0, 0);
+
+      if (cropRect) {
+        const wrap = document.getElementById("canvas-wrap");
+        const box = document.getElementById("crop-box");
+        const sx = wrap.clientWidth / w;
+        const sy = wrap.clientHeight / h;
+        box.style.display = "block";
+        box.style.left = (cropRect.x * sx) + "px";
+        box.style.top = (cropRect.y * sy) + "px";
+        box.style.width = (cropRect.w * sx) + "px";
+        box.style.height = (cropRect.h * sy) + "px";
+      } else {
+        document.getElementById("crop-box").style.display = "none";
+      }
+    }
+
+    // Slider events
+    ["sl-temp", "sl-bright", "sl-blur"].forEach(id => {
+      const el = document.getElementById(id);
+      const valId = "v-" + id.split("-")[1];
+      el.addEventListener("input", () => {
+        document.getElementById(valId).textContent = el.value;
+        drawEditor();
+      });
+    });
+
+    // Crop
+    document.getElementById("crop-btn").addEventListener("click", () => {
+      cropMode = !cropMode;
+      edCanvas.style.cursor = cropMode ? "crosshair" : "default";
+      document.getElementById("crop-btn").textContent = cropMode ? "Drawing…" : "Crop ✂";
+    });
+    document.getElementById("crop-reset").addEventListener("click", () => {
+      cropRect = null; cropMode = false;
+      edCanvas.style.cursor = "default";
+      document.getElementById("crop-btn").textContent = "Crop ✂";
+      document.getElementById("crop-box").style.display = "none";
+      drawEditor();
+    });
+    edCanvas.addEventListener("mousedown", (e) => {
+      if (!cropMode || !edImg) return;
+      const rect = edCanvas.getBoundingClientRect();
+      const sx = edCanvas.width / rect.width;
+      const sy = edCanvas.height / rect.height;
+      dragStart = { x: (e.clientX - rect.left) * sx, y: (e.clientY - rect.top) * sy };
+      dragging = true;
+    });
+    edCanvas.addEventListener("mousemove", (e) => {
+      if (!dragging || !dragStart) return;
+      const rect = edCanvas.getBoundingClientRect();
+      const sx = edCanvas.width / rect.width;
+      const sy = edCanvas.height / rect.height;
+      const cx = (e.clientX - rect.left) * sx;
+      const cy = (e.clientY - rect.top) * sy;
+      cropRect = {
+        x: Math.max(0, Math.min(dragStart.x, cx)),
+        y: Math.max(0, Math.min(dragStart.y, cy)),
+        w: Math.min(Math.abs(cx - dragStart.x), edCanvas.width),
+        h: Math.min(Math.abs(cy - dragStart.y), edCanvas.height),
+      };
+      drawEditor();
+    });
+    window.addEventListener("mouseup", () => {
+      if (!dragging) return;
+      dragging = false;
+      if (cropRect && cropRect.w < 10 && cropRect.h < 10) cropRect = null;
+      cropMode = false;
+      edCanvas.style.cursor = "default";
+      document.getElementById("crop-btn").textContent = "Crop ✂";
+      drawEditor();
+    });
+
+    // Reset all
+    document.getElementById("ed-reset").addEventListener("click", () => {
+      resetSliders(); cropRect = null; cropMode = false;
+      edCanvas.style.cursor = "default";
+      document.getElementById("crop-btn").textContent = "Crop ✂";
+      clearReembed(); clearReembedMarker();
+      drawEditor();
+    });
+
+    function getEditedBlob() {
+      return new Promise(resolve => {
+        let outCanvas = edCanvas;
+        if (cropRect && cropRect.w > 10 && cropRect.h > 10) {
+          outCanvas = document.createElement("canvas");
+          outCanvas.width = Math.round(cropRect.w);
+          outCanvas.height = Math.round(cropRect.h);
+          outCanvas.getContext("2d").drawImage(
+            edCanvas, cropRect.x, cropRect.y, cropRect.w, cropRect.h,
+            0, 0, outCanvas.width, outCanvas.height
+          );
+        }
+        outCanvas.toBlob(resolve, "image/jpeg", 0.9);
+      });
+    }
+
+    function clearReembedMarker() {
+      if (reembedMarker >= 0 && plotted) {
+        try { Plotly.deleteTraces("plot", [reembedMarker]); } catch(e) {}
+        reembedMarker = -1;
+      }
+    }
+    function addReembedMarker(newXy, origXy) {
+      clearReembedMarker();
+      const trace = {
+        x: [origXy[0], newXy[0]],
+        y: [origXy[1], newXy[1]],
+        mode: "lines+markers",
+        marker: { symbol: ["circle", "star"], size: [10, 18], color: ["#e63946", "#e63946"],
+                  line: { width: 2, color: "#222" } },
+        line: { color: "#e63946", width: 2.5 },
+        hoverinfo: "skip", showlegend: false,
+      };
+      Plotly.addTraces("plot", trace);
+      const gd = document.getElementById("plot");
+      reembedMarker = gd.data.length - 1;
+
+      // Draw an SVG arrowhead on top
+      const main = document.getElementById("main");
+      const plotEl = document.getElementById("plot");
+      const xa = plotEl._fullLayout.xaxis, ya = plotEl._fullLayout.yaxis;
+      const origin = main.getBoundingClientRect();
+      const plotBox = plotEl.getBoundingClientRect();
+      const ox = plotBox.left - origin.left;
+      const oy = plotBox.top - origin.top;
+      const x1 = ox + xa._offset + xa.l2p(origXy[0]);
+      const y1 = oy + ya._offset + ya.l2p(origXy[1]);
+      const x2 = ox + xa._offset + xa.l2p(newXy[0]);
+      const y2 = oy + ya._offset + ya.l2p(newXy[1]);
+      const angle = Math.atan2(y2 - y1, x2 - x1);
+      const hl = 12, hw = 5;
+      const ax1 = x2 - hl * Math.cos(angle - 0.35);
+      const ay1 = y2 - hl * Math.sin(angle - 0.35);
+      const ax2 = x2 - hl * Math.cos(angle + 0.35);
+      const ay2 = y2 - hl * Math.sin(angle + 0.35);
+      const arrow = document.getElementById("links");
+      arrow.innerHTML += `<polygon points="${x2},${y2} ${ax1},${ay1} ${ax2},${ay2}" fill="#e63946"/>`;
+    }
+
+    // Re-embed
+    document.getElementById("ed-reembed").addEventListener("click", async () => {
+      if (!edImg || edIndex < 0) return;
+      const btn = document.getElementById("ed-reembed");
+      btn.disabled = true;
+      document.getElementById("re-status").textContent = "Encoding the edited image…";
+      document.getElementById("re-result").innerHTML = "";
+      document.getElementById("re-cards").innerHTML = "";
+      reembedNeighbors = [];
+      try {
+        const blob = await getEditedBlob();
+        const response = await fetch("/api/reembed", { method: "POST", body: blob });
+        const data = await response.json();
+        if (data.error) {
+          document.getElementById("re-status").textContent = data.error;
+          return;
+        }
+        document.getElementById("re-status").textContent = "";
+        document.getElementById("re-result").innerHTML =
+          `<b>L2 shift: ${data.l2_shift}</b> — ` +
+          `the edited image moved ${data.l2_shift} in embedding space. ` +
+          `★ = new position. New nearest neighbors:`;
+        const cardsHtml = data.cards.map((card, slot) =>
+          `<figure id="recard-${slot}"><img src="${card.src}"><figcaption>${card.caption}</figcaption></figure>`
+        ).join("");
+        document.getElementById("re-cards").innerHTML = cardsHtml;
+        reembedNeighbors = data.neighbors;
+        // Arrow from the pinned dot to the new position
+        const origXy = pinned >= 0 ? xy[pinned] : data.orig_xy;
+        addReembedMarker(data.new_xy, origXy);
+        if (pinned >= 0) {
+          enlarge(pinned, reembedNeighbors).then(() => drawLines(pinned));
+        }
+      } catch (e) {
+        document.getElementById("re-status").textContent = "Error: " + e.message;
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    /* ── run ── */
     async function run() {
       if (runController) runController.abort();
       runController = new AbortController();
       const signal = runController.signal;
       say("Starting.");
-      pinned = -1;
-      hovering = -1;
+      pinned = -1; hovering = -1;
+      reembedNeighbors = [];
       document.getElementById("links").innerHTML = "";
       document.getElementById("panel").innerHTML = hint;
+      document.getElementById("editor").classList.add("empty");
+      edIndex = -1; edImg = null;
+      clearReembedMarker();
+      reembedMarker = -1;
       const body = {
         encoder: document.getElementById("encoder").value,
         mode: document.getElementById("mode").value,
@@ -218,13 +558,12 @@
         }
         if (!final) { say("No result from the server.", true); return; }
         marker = final.marker;
+        highlightTrace = marker + 1;
         neighbors = final.neighbors;
         xy = final.xy;
         colors = final.colors;
         column = document.getElementById("color").value;
-        base = final.base;
-        near = final.near;
-        focus = final.focus;
+        base = final.base; near = final.near; focus = final.focus;
         document.getElementById("legend").innerHTML = final.legend;
         Plotly.newPlot("plot", final.figure.data, final.figure.layout, { responsive: true, scrollZoom: true });
         bind();
@@ -236,30 +575,32 @@
       }
     }
 
+    /* ── color change ── */
     document.getElementById("color").addEventListener("change", async () => {
       if (!plotted) return;
       const name = document.getElementById("color").value;
-      const response = await fetch("/api/color?name=" + encodeURIComponent(name));
-      const data = await response.json();
+      const r = await fetch("/api/color?name=" + encodeURIComponent(name));
+      const data = await r.json();
       if (data.error) return;
-      colors = data.colors;
-      column = name;
+      colors = data.colors; column = name;
       document.getElementById("legend").innerHTML = data.legend;
       Plotly.restyle("plot", { "marker.color": [data.colors] }, [data.marker]);
       if (pinned >= 0) drawLines(pinned);
     });
+
     window.addEventListener("resize", () => { if (pinned >= 0) drawLines(pinned); });
     document.getElementById("run").addEventListener("click", run);
 
-    fetch("/api/meta").then((r) => r.json()).then((meta) => {
-      fill(document.getElementById("encoder"), meta.encoders.map((n) => [n, n]), "panderm");
-      fill(document.getElementById("mode"), meta.modes.map((n) => [n, n]), "dscope");
-      fill(document.getElementById("layout"), meta.layouts.map((n) => [n, n]), "umap");
+    /* ── init ── */
+    fetch("/api/meta").then(r => r.json()).then(meta => {
+      fill(document.getElementById("encoder"), meta.encoders.map(n => [n, n]), "panderm");
+      fill(document.getElementById("mode"), meta.modes.map(n => [n, n]), "dscope");
+      fill(document.getElementById("layout"), meta.layouts.map(n => [n, n]), "umap");
       fill(document.getElementById("color"), Object.entries(meta.columns), "y16");
-      const ready = meta.ready.map((item) => item.encoder + " " + item.mode).join(", ");
-      const waiting = meta.waiting.map((item) => item.encoder + " " + item.mode).join(", ");
+      const ready = meta.ready.map(i => i.encoder + " " + i.mode).join(", ");
+      const waiting = meta.waiting.map(i => i.encoder + " " + i.mode).join(", ");
       say("Cached: " + (ready || "none") + (waiting ? ". Still encoding: " + waiting : "."));
-    }).catch((err) => say("Failed to load metadata: " + err, true));
+    }).catch(err => say("Failed to load metadata: " + err, true));
   </script>
 </body>
 </html>

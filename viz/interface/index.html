@@ -133,6 +133,7 @@
     let dragging = false, dragStart = null;
     let reembedMarker = -1;
     let reembedNeighbors = [];
+    let reembedXy = null;  // [newXy, origXy] when active
 
     /* ── helpers ── */
     function fill(select, options, value) {
@@ -220,6 +221,37 @@
         const y2 = box.top - origin.top;
         lines += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#e63946" stroke-width="1.2" stroke-dasharray="4 3"/>`;
       });
+
+      // Arrow from original dot to ★ and dashed line from ★ to edited thumbnail
+      if (reembedXy) {
+        const [newPt, origPt] = reembedXy;
+        const xa = plotEl._fullLayout.xaxis, ya = plotEl._fullLayout.yaxis;
+        const ox = plotBox.left - origin.left;
+        const oy = plotBox.top - origin.top;
+        const ax1 = ox + xa._offset + xa.l2p(origPt[0]);
+        const ay1 = oy + ya._offset + ya.l2p(origPt[1]);
+        const ax2 = ox + xa._offset + xa.l2p(newPt[0]);
+        const ay2 = oy + ya._offset + ya.l2p(newPt[1]);
+        // Solid arrow line
+        lines += `<line x1="${ax1}" y1="${ay1}" x2="${ax2}" y2="${ay2}" stroke="#e63946" stroke-width="2.5"/>`;
+        // Arrowhead
+        const angle = Math.atan2(ay2 - ay1, ax2 - ax1);
+        const hl = 18, spread = 0.4;
+        const hx1 = ax2 - hl * Math.cos(angle - spread);
+        const hy1 = ay2 - hl * Math.sin(angle - spread);
+        const hx2 = ax2 - hl * Math.cos(angle + spread);
+        const hy2 = ay2 - hl * Math.sin(angle + spread);
+        lines += `<polygon points="${ax2},${ay2} ${hx1},${hy1} ${hx2},${hy2}" fill="#e63946"/>`;
+        // Dashed line from ★ to edited image thumbnail
+        const edWrap = document.getElementById("canvas-wrap");
+        if (edWrap) {
+          const edBox = edWrap.getBoundingClientRect();
+          const ex = edBox.left - origin.left;
+          const ey = edBox.top + edBox.height / 2 - origin.top;
+          lines += `<line x1="${ax2}" y1="${ay2}" x2="${ex}" y2="${ey}" stroke="#e63946" stroke-width="2" stroke-dasharray="6 4"/>`;
+        }
+      }
+
       svg.innerHTML = lines;
     }
 
@@ -427,6 +459,7 @@
     }
 
     function clearReembedMarker() {
+      reembedXy = null;
       if (reembedMarker >= 0 && plotted) {
         try { Plotly.deleteTraces("plot", [reembedMarker]); } catch(e) {}
         reembedMarker = -1;
@@ -434,40 +467,19 @@
     }
     function addReembedMarker(newXy, origXy) {
       clearReembedMarker();
+      reembedXy = [newXy, origXy];
+      // Star marker only (arrow is drawn in SVG via drawLines)
       const trace = {
-        x: [origXy[0], newXy[0]],
-        y: [origXy[1], newXy[1]],
-        mode: "lines+markers",
-        marker: { symbol: ["circle", "star"], size: [10, 18], color: ["#e63946", "#e63946"],
+        x: [newXy[0]],
+        y: [newXy[1]],
+        mode: "markers",
+        marker: { symbol: "star", size: 18, color: "#e63946",
                   line: { width: 2, color: "#222" } },
-        line: { color: "#e63946", width: 2.5 },
         hoverinfo: "skip", showlegend: false,
       };
       Plotly.addTraces("plot", trace);
       const gd = document.getElementById("plot");
       reembedMarker = gd.data.length - 1;
-
-      // Draw an SVG arrowhead on top
-      const main = document.getElementById("main");
-      const plotEl = document.getElementById("plot");
-      const xa = plotEl._fullLayout.xaxis, ya = plotEl._fullLayout.yaxis;
-      const origin = main.getBoundingClientRect();
-      const plotBox = plotEl.getBoundingClientRect();
-      const ox = plotBox.left - origin.left;
-      const oy = plotBox.top - origin.top;
-      const x1 = ox + xa._offset + xa.l2p(origXy[0]);
-      const y1 = oy + ya._offset + ya.l2p(origXy[1]);
-      const x2 = ox + xa._offset + xa.l2p(newXy[0]);
-      const y2 = oy + ya._offset + ya.l2p(newXy[1]);
-      const angle = Math.atan2(y2 - y1, x2 - x1);
-      const hl = 18, spread = 0.4;
-      const ax1 = x2 - hl * Math.cos(angle - spread);
-      const ay1 = y2 - hl * Math.sin(angle - spread);
-      const ax2 = x2 - hl * Math.cos(angle + spread);
-      const ay2 = y2 - hl * Math.sin(angle + spread);
-      const svg = document.getElementById("links");
-      svg.innerHTML += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#e63946" stroke-width="2.5"/>`;
-      svg.innerHTML += `<polygon points="${x2},${y2} ${ax1},${ay1} ${ax2},${ay2}" fill="#e63946"/>`;
     }
 
     // Re-embed

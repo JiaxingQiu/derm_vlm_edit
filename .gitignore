@@ -25,6 +25,9 @@ tokens.py
 
 # Results / artifacts
 results/
+viz/cache/
+viz/.cache/
+viz/out/
 ckpts/
 jobs/
 wandb/

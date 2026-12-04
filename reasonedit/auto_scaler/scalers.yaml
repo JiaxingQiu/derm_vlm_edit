@@ -58,3 +58,13 @@ panderm_cls__sbert__derm:
   image_encoder_pool: cls
   n_samples: 10
   n_runs: 10
+panderm_cls__sbert__dscope:
+  lang_scaler: 3.8
+  image_encoder: panderm_cls
+  text_encoder: sbert
+  dataset: dscope
+  image_encoder_arg: panderm
+  text_encoder_arg: sbert
+  image_encoder_pool: cls
+  n_samples: 10
+  n_runs: 10

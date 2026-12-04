@@ -22,7 +22,8 @@ METRICS = ("reliability", "text_generality", "image_generality", "locality")
 
 
 def load_vlm(model_short, *, max_new_tokens, seed, embed_mode, image_encoder,
-             image_pool, text_encoder, scaler_dataset, reject_threshold=0.1):
+             image_pool, text_encoder, scaler_dataset, reject_threshold=0.1,
+             lang_scaler=None):
     import torch
     from reasonedit import VQAModel, load_config
     from run_efficacy import resolve_layers
@@ -34,6 +35,7 @@ def load_vlm(model_short, *, max_new_tokens, seed, embed_mode, image_encoder,
         mode=embed_mode, image_encoder=image_encoder,
         image_encoder_pool=image_pool, text_encoder=text_encoder,
         scaler_dataset=scaler_dataset,
+        lang_scaler=lang_scaler,
         reject_threshold_pct=reject_threshold,
     )
     config.editor.fact_template = C.FACT_TEMPLATE
@@ -148,14 +150,16 @@ def eval_locality(editor, vlm, locality_edits, config, *, norm_answer, max_new_t
     return n_ok, rows
 
 
-def eval_image(editor, vlm, queries, *, norm_answer, max_new_tokens, seed, user, model_short):
-    from utils.perturb import perturb_image, stable_seed
+def eval_image(editor, vlm, queries, *, norm_answer, max_new_tokens, seed, user, model_short,
+               strong=False):
+    from utils.perturb import perturb_image, perturb_image_strong, stable_seed
 
+    augment = perturb_image_strong if strong else perturb_image
     ds = _clone(queries)
     for ex in ds.data:
         aug_seed = stable_seed(seed, user, model_short, ex["uid"])
         field = "key_image" if ex.get("key_image") else "image"
-        ex[field] = perturb_image(ex[field], aug_seed)
+        ex[field] = augment(ex[field], aug_seed)
     n_ok, rows = _run_generate(editor, vlm, ds, max_new_tokens, norm_answer)
     return n_ok, rows
 
@@ -192,6 +196,8 @@ def _cell(payload):
 
 
 def _write(out_dir, metric, user, model_short, annot, n_ok, rows):
+    from retrieval_diagnostics import diagnostics
+
     n = len(rows)
     payload = {
         "user": user,
@@ -203,10 +209,18 @@ def _write(out_dir, metric, user, model_short, annot, n_ok, rows):
         "score": n_ok / n if n else 0.0,
         "cases": rows,
     }
+    if metric != "locality":
+        payload.update(diagnostics(rows))
     path = result_path(out_dir, metric, user, model_short)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(payload, indent=2, ensure_ascii=False))
-    print(f"{metric}: {user} / {model_short}: {n_ok}/{n}")
+    _diag = ""
+    if metric != "locality" and n:
+        ra = payload.get("retrieval_accuracy")
+        cr = payload.get("copy_rate")
+        _diag = f"  ret_acc={ra:.2f}" if ra is not None else ""
+        _diag += f"  copy_rate={cr:.2f}" if cr is not None else ""
+    print(f"{metric}: {user} / {model_short}: {n_ok}/{n}{_diag}")
     return payload
 
 

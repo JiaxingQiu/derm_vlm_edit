@@ -209,7 +209,7 @@ def main():
     ap.add_argument("--embed-mode", default="standalone_dual", choices=["standalone_dual", "language_last"])
     ap.add_argument("--image-encoder", default="dinov2",
                     help="Short name for get_image_encoder. dinov2 keeps the current result folders.")
-    ap.add_argument("--scaler-dataset", default="coco", choices=["coco", "derm"],
+    ap.add_argument("--scaler-dataset", default="coco", choices=["coco", "derm", "dscope"],
                     help="Which recorded balancing weight to load. coco keeps the current folders.")
     ap.add_argument("--overwrite", action="store_true")
     ap.add_argument("--no-resume", action="store_true")

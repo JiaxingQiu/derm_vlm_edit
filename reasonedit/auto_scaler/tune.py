@@ -30,9 +30,15 @@ def _load_dataset(dataset: str, images_dir: Optional[str], captions_file: Option
         from .download_derm import download as download_derm
         download_derm(n=n_download)
         return load_pairs(DERM_META, DERM_DIR)
+    if dataset == "dscope":
+        from .download_dscope import DATA_DIR as DSCOPE_DIR
+        from .download_dscope import METADATA_FILE as DSCOPE_META
+        from .download_dscope import download as download_dscope
+        download_dscope(n=n_download)
+        return load_pairs(DSCOPE_META, DSCOPE_DIR)
     if dataset != "coco":
         raise ValueError(
-            f"Dataset {dataset!r} is not bundled. Use coco or derm, "
+            f"Dataset {dataset!r} is not bundled. Use coco, derm, or dscope, "
             "or pass --images_dir and --captions_file."
         )
     download(n=n_download)

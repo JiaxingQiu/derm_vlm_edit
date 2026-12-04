@@ -1,0 +1,103 @@
+"""Encode the image table with one of the retrieval encoders, and cache it."""
+
+from __future__ import annotations
+
+import sys
+import zipfile
+
+import numpy as np
+
+from .paths import CACHE, REPO
+
+if str(REPO) not in sys.path:
+    sys.path.insert(0, str(REPO))
+
+
+def embed(df, encoder: str, *, batch_size: int = 8, device: str | None = None) -> np.ndarray:
+    """Return ``[N, D]`` image embeddings, aligned with ``df``.
+
+    A later call with the same encoder and mode reuses ``viz/.cache`` whenever
+    every requested case is already there, including a subset of a full run.
+    """
+    import torch
+    from PIL import Image
+    from reasonedit.encoders import get_image_encoder
+
+    name = encoder.strip().lower()
+    mode = str(df["image_mode"].iloc[0])
+    ids = df["case_id"].astype(str).tolist()
+    cached = _slice(name, mode, ids)
+    if cached is not None:
+        print(f"[embed] cache hit {name} {mode}: {cached.shape}")
+        return cached
+
+    device = device or ("cuda" if torch.cuda.is_available() else "cpu")
+    if str(device).startswith("cpu"):
+        print(f"[embed] no GPU visible; encoding {len(ids)} {mode} images on CPU with {name}")
+    model = get_image_encoder(name, device=device)
+    rows = []
+    paths = df["path"].tolist()
+    step = max(int(batch_size), 1)
+    for start in range(0, len(paths), step):
+        images = [Image.open(path).convert("RGB") for path in paths[start:start + step]]
+        rows.append(model.encode(images).detach().cpu().numpy().astype(np.float32))
+        for image in images:
+            image.close()
+        done = min(start + step, len(paths))
+        print(f"[embed] {name} {done}/{len(paths)}", flush=True)
+    encoded = np.concatenate(rows, axis=0)
+    _save(name, mode, ids, encoded)
+    print(f"[embed] saved {name} {mode}: {encoded.shape}")
+    return encoded
+
+
+ENCODERS = ("panderm", "biomedclip", "dinov2")
+
+
+def load(df, encoder: str):
+    """Cached embeddings aligned with ``df``, or None when that file is not ready.
+
+    This never encodes. A missing file, or one still being written, returns None.
+    """
+    name = encoder.strip().lower()
+    mode = str(df["image_mode"].iloc[0])
+    try:
+        return _slice(name, mode, df["case_id"].astype(str).tolist())
+    except (OSError, ValueError, zipfile.BadZipFile):
+        return None
+
+
+def prepare(*, batch_size: int = 8, device: str | None = None):
+    """Cache every encoder and image mode under ``viz/.cache``. Skips what is already there."""
+    from .cases import MODES, cases
+
+    for mode in MODES:
+        df = cases(mode)
+        for name in ENCODERS:
+            embed(df, name, batch_size=batch_size, device=device)
+
+
+def _cache(encoder: str, mode: str):
+    CACHE.mkdir(parents=True, exist_ok=True)
+    path = CACHE / f"{encoder}_{mode}.npz"
+    legacy = REPO / "viz" / "cache" / f"{encoder}_{mode}.npz"
+    if not path.exists() and legacy.exists():
+        path.write_bytes(legacy.read_bytes())
+        print(f"[embed] moved {legacy.name} into viz/.cache")
+    return path
+
+
+def _slice(encoder: str, mode: str, ids: list[str]):
+    path = _cache(encoder, mode)
+    if not path.exists():
+        return None
+    blob = np.load(path, allow_pickle=False)
+    saved = [str(case_id) for case_id in blob["case_id"]]
+    position = {case_id: i for i, case_id in enumerate(saved)}
+    if any(case_id not in position for case_id in ids):
+        return None
+    return np.asarray(blob["X"], dtype=np.float32)[[position[case_id] for case_id in ids]]
+
+
+def _save(encoder: str, mode: str, ids: list[str], encoded: np.ndarray):
+    np.savez_compressed(_cache(encoder, mode), X=encoded, case_id=np.array(ids))

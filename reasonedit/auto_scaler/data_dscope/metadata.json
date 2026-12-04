@@ -1,0 +1,402 @@
+[
+  {
+    "filename": "ISIC_0000070.jpg",
+    "caption": "Melanoma Invasive",
+    "url": "https://isic-archive.s3.us-east-1.amazonaws.com/images/ISIC_0000070.jpg",
+    "isic_id": "ISIC_0000070",
+    "license": "CC-0",
+    "attribution": "Anonymous"
+  },
+  {
+    "filename": "ISIC_1483208.jpg",
+    "caption": "Nevus",
+    "url": "https://isic-archive.s3.us-east-1.amazonaws.com/images/ISIC_1483208.jpg",
+    "isic_id": "ISIC_1483208",
+    "license": "CC-BY",
+    "attribution": "Hospital Italiano de Buenos Aires"
+  },
+  {
+    "filename": "ISIC_0016105.jpg",
+    "caption": "Nevus",
+    "url": "https://isic-archive.s3.us-east-1.amazonaws.com/images/ISIC_0016105.jpg",
+    "isic_id": "ISIC_0016105",
+    "license": "CC-0",
+    "attribution": "Anonymous"
+  },
+  {
+    "filename": "ISIC_0015538.jpg",
+    "caption": "Basal cell carcinoma, Superficial",
+    "url": "https://isic-archive.s3.us-east-1.amazonaws.com/images/ISIC_0015538.jpg",
+    "isic_id": "ISIC_0015538",
+    "license": "CC-0",
+    "attribution": "Anonymous"
+  },
+  {
+    "filename": "ISIC_0024312.jpg",
+    "caption": "Pigmented benign keratosis",
+    "url": "https://isic-archive.s3.us-east-1.amazonaws.com/images/ISIC_0024312.jpg",
+    "isic_id": "ISIC_0024312",
+    "license": "CC-BY-NC",
+    "attribution": "MILK study team"
+  },
+  {
+    "filename": "ISIC_0024308.jpg",
+    "caption": "Nevus",
+    "url": "https://isic-archive.s3.us-east-1.amazonaws.com/images/ISIC_0024308.jpg",
+    "isic_id": "ISIC_0024308",
+    "license": "CC-BY-NC",
+    "attribution": "MILK study team"
+  },
+  {
+    "filename": "ISIC_4751095.jpg",
+    "caption": "Nevus",
+    "url": "https://isic-archive.s3.us-east-1.amazonaws.com/images/ISIC_4751095.jpg",
+    "isic_id": "ISIC_4751095",
+    "license": "CC-BY-NC",
+    "attribution": "\"Repeated dermoscopic images of melanocytic lesions\" by University Hospital Basel / CC-BY-NC"
+  },
+  {
+    "filename": "ISIC_0000002.jpg",
+    "caption": "Melanoma, NOS",
+    "url": "https://isic-archive.s3.us-east-1.amazonaws.com/images/ISIC_0000002.jpg",
+    "isic_id": "ISIC_0000002",
+    "license": "CC-0",
+    "attribution": "Anonymous"
+  },
+  {
+    "filename": "ISIC_0053467.jpg",
+    "caption": "Seborrheic keratosis",
+    "url": "https://isic-archive.s3.us-east-1.amazonaws.com/images/ISIC_0053467.jpg",
+    "isic_id": "ISIC_0053467",
+    "license": "CC-BY-NC",
+    "attribution": "Hospital Cl\u00ednic de Barcelona"
+  },
+  {
+    "filename": "ISIC_0053453.jpg",
+    "caption": "Nevus",
+    "url": "https://isic-archive.s3.us-east-1.amazonaws.com/images/ISIC_0053453.jpg",
+    "isic_id": "ISIC_0053453",
+    "license": "CC-BY-NC",
+    "attribution": "Hospital Cl\u00ednic de Barcelona"
+  },
+  {
+    "filename": "ISIC_0009876.jpg",
+    "caption": "Solar lentigo",
+    "url": "https://isic-archive.s3.us-east-1.amazonaws.com/images/ISIC_0009876.jpg",
+    "isic_id": "ISIC_0009876",
+    "license": "CC-0",
+    "attribution": "Anonymous"
+  },
+  {
+    "filename": "ISIC_8481515.jpg",
+    "caption": "Lentigo NOS",
+    "url": "https://isic-archive.s3.us-east-1.amazonaws.com/images/ISIC_8481515.jpg",
+    "isic_id": "ISIC_8481515",
+    "license": "CC-0",
+    "attribution": "Memorial Sloan Kettering Cancer Center"
+  },
+  {
+    "filename": "ISIC_0003462.jpg",
+    "caption": "Nevus",
+    "url": "https://isic-archive.s3.us-east-1.amazonaws.com/images/ISIC_0003462.jpg",
+    "isic_id": "ISIC_0003462",
+    "license": "CC-0",
+    "attribution": "Anonymous"
+  },
+  {
+    "filename": "ISIC_0016084.jpg",
+    "caption": "Melanoma Invasive",
+    "url": "https://isic-archive.s3.us-east-1.amazonaws.com/images/ISIC_0016084.jpg",
+    "isic_id": "ISIC_0016084",
+    "license": "CC-0",
+    "attribution": "Anonymous"
+  },
+  {
+    "filename": "ISIC_0034332.jpg",
+    "caption": "Squamous cell carcinoma, NOS",
+    "url": "https://isic-archive.s3.us-east-1.amazonaws.com/images/ISIC_0034332.jpg",
+    "isic_id": "ISIC_0034332",
+    "license": "CC-BY-NC",
+    "attribution": "MILK study team"
+  },
+  {
+    "filename": "ISIC_4949599.jpg",
+    "caption": "Benign",
+    "url": "https://isic-archive.s3.us-east-1.amazonaws.com/images/ISIC_4949599.jpg",
+    "isic_id": "ISIC_4949599",
+    "license": "CC-BY",
+    "attribution": "MEL-SELF Trial, https://www.sydney.edu.au/medicine-health/our-research/research-centres/melself-project.html"
+  },
+  {
+    "filename": "ISIC_0000115.jpg",
+    "caption": "Nevus",
+    "url": "https://isic-archive.s3.us-east-1.amazonaws.com/images/ISIC_0000115.jpg",
+    "isic_id": "ISIC_0000115",
+    "license": "CC-0",
+    "attribution": "Anonymous"
+  },
+  {
+    "filename": "ISIC_8008482.jpg",
+    "caption": "Nevus, NOS, Compound",
+    "url": "https://isic-archive.s3.us-east-1.amazonaws.com/images/ISIC_8008482.jpg",
+    "isic_id": "ISIC_8008482",
+    "license": "CC-BY-NC",
+    "attribution": "MILK study team"
+  },
+  {
+    "filename": "ISIC_2102374.jpg",
+    "caption": "Nevus",
+    "url": "https://isic-archive.s3.us-east-1.amazonaws.com/images/ISIC_2102374.jpg",
+    "isic_id": "ISIC_2102374",
+    "license": "CC-BY",
+    "attribution": "Memorial Sloan Kettering Cancer Center"
+  },
+  {
+    "filename": "ISIC_3724889.jpg",
+    "caption": "Nevus",
+    "url": "https://isic-archive.s3.us-east-1.amazonaws.com/images/ISIC_3724889.jpg",
+    "isic_id": "ISIC_3724889",
+    "license": "CC-BY",
+    "attribution": "Memorial Sloan Kettering Cancer Center"
+  },
+  {
+    "filename": "ISIC_7071570.jpg",
+    "caption": "Benign",
+    "url": "https://isic-archive.s3.us-east-1.amazonaws.com/images/ISIC_7071570.jpg",
+    "isic_id": "ISIC_7071570",
+    "license": "CC-BY",
+    "attribution": "Memorial Sloan Kettering Cancer Center"
+  },
+  {
+    "filename": "ISIC_0014575.jpg",
+    "caption": "Seborrheic keratosis",
+    "url": "https://isic-archive.s3.us-east-1.amazonaws.com/images/ISIC_0014575.jpg",
+    "isic_id": "ISIC_0014575",
+    "license": "CC-0",
+    "attribution": "Anonymous"
+  },
+  {
+    "filename": "ISIC_5646747.jpg",
+    "caption": "Melanoma, NOS",
+    "url": "https://isic-archive.s3.us-east-1.amazonaws.com/images/ISIC_5646747.jpg",
+    "isic_id": "ISIC_5646747",
+    "license": "CC-BY",
+    "attribution": "Hospital Italiano de Buenos Aires"
+  },
+  {
+    "filename": "ISIC_0012255.jpg",
+    "caption": "Nevus",
+    "url": "https://isic-archive.s3.us-east-1.amazonaws.com/images/ISIC_0012255.jpg",
+    "isic_id": "ISIC_0012255",
+    "license": "CC-0",
+    "attribution": "Anonymous"
+  },
+  {
+    "filename": "ISIC_0000571.jpg",
+    "caption": "Nevus",
+    "url": "https://isic-archive.s3.us-east-1.amazonaws.com/images/ISIC_0000571.jpg",
+    "isic_id": "ISIC_0000571",
+    "license": "CC-0",
+    "attribution": "Anonymous"
+  },
+  {
+    "filename": "ISIC_0012240.jpg",
+    "caption": "Seborrheic keratosis",
+    "url": "https://isic-archive.s3.us-east-1.amazonaws.com/images/ISIC_0012240.jpg",
+    "isic_id": "ISIC_0012240",
+    "license": "CC-0",
+    "attribution": "Anonymous"
+  },
+  {
+    "filename": "ISIC_0011417.jpg",
+    "caption": "Atypical melanocytic neoplasm",
+    "url": "https://isic-archive.s3.us-east-1.amazonaws.com/images/ISIC_0011417.jpg",
+    "isic_id": "ISIC_0011417",
+    "license": "CC-0",
+    "attribution": "Anonymous"
+  },
+  {
+    "filename": "ISIC_0000004.jpg",
+    "caption": "Melanoma, NOS",
+    "url": "https://isic-archive.s3.us-east-1.amazonaws.com/images/ISIC_0000004.jpg",
+    "isic_id": "ISIC_0000004",
+    "license": "CC-0",
+    "attribution": "Anonymous"
+  },
+  {
+    "filename": "ISIC_8670701.jpg",
+    "caption": "Nevus, Atypical, Dysplastic, or Clark",
+    "url": "https://isic-archive.s3.us-east-1.amazonaws.com/images/ISIC_8670701.jpg",
+    "isic_id": "ISIC_8670701",
+    "license": "CC-BY",
+    "attribution": "Sydney Melanoma Diagnostic Center at Royal Prince Alfred Hospital"
+  },
+  {
+    "filename": "ISIC_7874486.jpg",
+    "caption": "Basal cell carcinoma",
+    "url": "https://isic-archive.s3.us-east-1.amazonaws.com/images/ISIC_7874486.jpg",
+    "isic_id": "ISIC_7874486",
+    "license": "CC-BY",
+    "attribution": "Hospital Italiano de Buenos Aires"
+  },
+  {
+    "filename": "ISIC_7094998.jpg",
+    "caption": "Benign",
+    "url": "https://isic-archive.s3.us-east-1.amazonaws.com/images/ISIC_7094998.jpg",
+    "isic_id": "ISIC_7094998",
+    "license": "CC-BY",
+    "attribution": "Memorial Sloan Kettering Cancer Center"
+  },
+  {
+    "filename": "ISIC_0000011.jpg",
+    "caption": "Nevus",
+    "url": "https://isic-archive.s3.us-east-1.amazonaws.com/images/ISIC_0000011.jpg",
+    "isic_id": "ISIC_0000011",
+    "license": "CC-0",
+    "attribution": "Anonymous"
+  },
+  {
+    "filename": "ISIC_0012665.jpg",
+    "caption": "Nevus",
+    "url": "https://isic-archive.s3.us-east-1.amazonaws.com/images/ISIC_0012665.jpg",
+    "isic_id": "ISIC_0012665",
+    "license": "CC-0",
+    "attribution": "Anonymous"
+  },
+  {
+    "filename": "ISIC_3585064.jpg",
+    "caption": "Melanoma Invasive",
+    "url": "https://isic-archive.s3.us-east-1.amazonaws.com/images/ISIC_3585064.jpg",
+    "isic_id": "ISIC_3585064",
+    "license": "CC-BY-NC",
+    "attribution": "International Dermoscopy Society"
+  },
+  {
+    "filename": "ISIC_0000000.jpg",
+    "caption": "Nevus, Dysplastic",
+    "url": "https://isic-archive.s3.us-east-1.amazonaws.com/images/ISIC_0000000.jpg",
+    "isic_id": "ISIC_0000000",
+    "license": "CC-0",
+    "attribution": "Anonymous"
+  },
+  {
+    "filename": "ISIC_0001103.jpg",
+    "caption": "Melanoma, NOS",
+    "url": "https://isic-archive.s3.us-east-1.amazonaws.com/images/ISIC_0001103.jpg",
+    "isic_id": "ISIC_0001103",
+    "license": "CC-0",
+    "attribution": "Anonymous"
+  },
+  {
+    "filename": "ISIC_0024320.jpg",
+    "caption": "Nevus",
+    "url": "https://isic-archive.s3.us-east-1.amazonaws.com/images/ISIC_0024320.jpg",
+    "isic_id": "ISIC_0024320",
+    "license": "CC-BY-NC",
+    "attribution": "MILK study team"
+  },
+  {
+    "filename": "ISIC_9380014.jpg",
+    "caption": "Solar or actinic keratosis",
+    "url": "https://isic-archive.s3.us-east-1.amazonaws.com/images/ISIC_9380014.jpg",
+    "isic_id": "ISIC_9380014",
+    "license": "CC-BY",
+    "attribution": "Memorial Sloan Kettering Cancer Center"
+  },
+  {
+    "filename": "ISIC_0034525.jpg",
+    "caption": "Nevus",
+    "url": "https://isic-archive.s3.us-east-1.amazonaws.com/images/ISIC_0034525.jpg",
+    "isic_id": "ISIC_0034525",
+    "license": "CC-BY-NC",
+    "attribution": "MILK study team"
+  },
+  {
+    "filename": "ISIC_3966761.jpg",
+    "caption": "Nevus",
+    "url": "https://isic-archive.s3.us-east-1.amazonaws.com/images/ISIC_3966761.jpg",
+    "isic_id": "ISIC_3966761",
+    "license": "CC-BY",
+    "attribution": "Memorial Sloan Kettering Cancer Center"
+  },
+  {
+    "filename": "ISIC_0000015.jpg",
+    "caption": "Nevus, Dysplastic",
+    "url": "https://isic-archive.s3.us-east-1.amazonaws.com/images/ISIC_0000015.jpg",
+    "isic_id": "ISIC_0000015",
+    "license": "CC-0",
+    "attribution": "Anonymous"
+  },
+  {
+    "filename": "ISIC_0000012.jpg",
+    "caption": "Nevus",
+    "url": "https://isic-archive.s3.us-east-1.amazonaws.com/images/ISIC_0000012.jpg",
+    "isic_id": "ISIC_0000012",
+    "license": "CC-0",
+    "attribution": "Anonymous"
+  },
+  {
+    "filename": "ISIC_0000054.jpg",
+    "caption": "Melanoma in situ",
+    "url": "https://isic-archive.s3.us-east-1.amazonaws.com/images/ISIC_0000054.jpg",
+    "isic_id": "ISIC_0000054",
+    "license": "CC-0",
+    "attribution": "Anonymous"
+  },
+  {
+    "filename": "ISIC_2863160.jpg",
+    "caption": "Nevus, Dysplastic",
+    "url": "https://isic-archive.s3.us-east-1.amazonaws.com/images/ISIC_2863160.jpg",
+    "isic_id": "ISIC_2863160",
+    "license": "CC-BY",
+    "attribution": "Imperial College London"
+  },
+  {
+    "filename": "ISIC_4049598.jpg",
+    "caption": "Benign",
+    "url": "https://isic-archive.s3.us-east-1.amazonaws.com/images/ISIC_4049598.jpg",
+    "isic_id": "ISIC_4049598",
+    "license": "CC-BY",
+    "attribution": "Memorial Sloan Kettering Cancer Center"
+  },
+  {
+    "filename": "ISIC_0000030.jpg",
+    "caption": "Melanoma Invasive",
+    "url": "https://isic-archive.s3.us-east-1.amazonaws.com/images/ISIC_0000030.jpg",
+    "isic_id": "ISIC_0000030",
+    "license": "CC-0",
+    "attribution": "Anonymous"
+  },
+  {
+    "filename": "ISIC_0012091.jpg",
+    "caption": "Dermatofibroma",
+    "url": "https://isic-archive.s3.us-east-1.amazonaws.com/images/ISIC_0012091.jpg",
+    "isic_id": "ISIC_0012091",
+    "license": "CC-0",
+    "attribution": "Anonymous"
+  },
+  {
+    "filename": "ISIC_9192186.jpg",
+    "caption": "Seborrheic keratosis, Clonal",
+    "url": "https://isic-archive.s3.us-east-1.amazonaws.com/images/ISIC_9192186.jpg",
+    "isic_id": "ISIC_9192186",
+    "license": "CC-BY",
+    "attribution": "Dr. Cristian Navarrete et al."
+  },
+  {
+    "filename": "ISIC_5954593.jpg",
+    "caption": "Basal cell carcinoma",
+    "url": "https://isic-archive.s3.us-east-1.amazonaws.com/images/ISIC_5954593.jpg",
+    "isic_id": "ISIC_5954593",
+    "license": "CC-BY",
+    "attribution": "Memorial Sloan Kettering Cancer Center"
+  },
+  {
+    "filename": "ISIC_0012560.jpg",
+    "caption": "Nevus",
+    "url": "https://isic-archive.s3.us-east-1.amazonaws.com/images/ISIC_0012560.jpg",
+    "isic_id": "ISIC_0012560",
+    "license": "CC-0",
+    "attribution": "Anonymous"
+  }
+]

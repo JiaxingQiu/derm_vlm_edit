@@ -1,0 +1,419 @@
+"""Plotly scatter of a 2-D layout.
+
+Hovering a point enlarges that dot and its nearest neighbors and previews their
+thumbnails in one row under the plot. Clicking pins that row. Clicking empty
+plot releases the pin. A dashed line joins each highlighted dot to its thumbnail.
+"""
+
+from __future__ import annotations
+
+import base64
+import html
+import io
+import json
+
+import numpy as np
+import plotly.graph_objects as go
+from PIL import Image
+from plotly.colors import qualitative
+
+from .paths import CACHE, OUT
+
+COLUMNS = {
+    "y16": "diagnosis (y16)",
+    "y3": "benign / malignant",
+    "x_skintype": "skin type",
+    "demo_fitzpatrick_skintype": "Fitzpatrick",
+    "x_location": "body site",
+    "patient_id": "patient",
+}
+_PALETTE = qualitative.Dark24 + qualitative.Light24
+_UNKNOWN = "#d0d0d0"
+_LEGEND_LIMIT = 24
+_BASE, _NEAR, _FOCUS = 7, 16, 24
+
+
+def show(df, xy, idx, dist, *, encoder: str, layout: str, color: str = "y16", draw_edges=None):
+    """Show the layout in the notebook and save ``viz/out/{encoder}_{mode}_{layout}.html``."""
+    if color not in COLUMNS:
+        raise ValueError(f"color must be one of {tuple(COLUMNS)}, got {color!r}")
+    mode = str(df["image_mode"].iloc[0])
+    if draw_edges is None:
+        draw_edges = layout.strip().lower() == "knn"
+    xy = np.asarray(xy, dtype=np.float64)
+    idx = np.asarray(idx)
+    dist = np.asarray(dist, dtype=np.float64)
+
+    colors, legends = {}, {}
+    for column in COLUMNS:
+        colors[column], legends[column] = _paint(df[column].astype(str))
+    figure, marker = _figure(
+        df, xy, idx, colors[color], draw_edges,
+        title=f"{encoder} · {mode} · {layout}",
+    )
+    thumbs = _thumbs(df)
+    path = OUT / f"{encoder.strip().lower()}_{mode}_{layout.strip().lower()}.html"
+    page = _page(figure, marker, df, thumbs, idx, dist, colors, legends, color, xy)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(page)
+    print(f"[plot] {path}")
+
+    if _in_notebook():
+        return _frame(page)
+    return figure
+
+
+def _paint(labels):
+    names = sorted({label for label in labels if label != "unknown"})
+    lut = {name: _PALETTE[i % len(_PALETTE)] for i, name in enumerate(names)}
+    lut["unknown"] = _UNKNOWN
+    painted = [lut[label] for label in labels]
+    if len(lut) > _LEGEND_LIMIT:
+        return painted, None
+    items = [(lut[name], name) for name in names]
+    if "unknown" in set(labels):
+        items.append((_UNKNOWN, "unknown"))
+    return painted, items
+
+
+def _figure(df, xy, idx, color, draw_edges, title):
+    figure = go.Figure()
+    if draw_edges:
+        xs, ys = _segments(xy, idx)
+        figure.add_trace(go.Scatter(
+            x=xs, y=ys, mode="lines",
+            line=dict(color="rgba(170,170,170,0.5)", width=0.7),
+            hoverinfo="skip", showlegend=False,
+        ))
+    text = [
+        "<b>{}</b><br>{}<br>{} · {}<br>patient {}".format(
+            html.escape(str(row.case_id)),
+            html.escape(str(row.y16)),
+            html.escape(str(row.x_skintype)),
+            html.escape(str(row.x_location)),
+            html.escape(str(row.patient_id)),
+        )
+        for row in df.itertuples(index=False)
+    ]
+    figure.add_trace(go.Scatter(
+        x=xy[:, 0], y=xy[:, 1], mode="markers",
+        marker=dict(color=color, size=_BASE, opacity=0.92),
+        text=text, hovertemplate="%{text}<extra></extra>",
+        showlegend=False,
+    ))
+    figure.add_trace(go.Scatter(
+        x=[], y=[], mode="markers",
+        marker=dict(size=_FOCUS, line=dict(width=1, color="#222")),
+        hoverinfo="skip", showlegend=False,
+    ))
+    figure.update_layout(
+        template="plotly_white",
+        title=dict(text=title, x=0.01),
+        height=680, width=920,
+        hovermode="closest",
+        margin=dict(l=16, r=16, t=48, b=16),
+        xaxis=dict(visible=False),
+        yaxis=dict(visible=False, scaleanchor="x"),
+    )
+    return figure, len(figure.data) - 1
+
+
+def _segments(xy, idx):
+    xs, ys, seen = [], [], set()
+    for i, neighbors in enumerate(idx):
+        for j in neighbors:
+            j = int(j)
+            edge = (i, j) if i < j else (j, i)
+            if edge in seen:
+                continue
+            seen.add(edge)
+            xs += [xy[i, 0], xy[j, 0], None]
+            ys += [xy[i, 1], xy[j, 1], None]
+    return xs, ys
+
+
+def _thumbs(df, size=144):
+    mode = str(df["image_mode"].iloc[0])
+    ids = df["case_id"].astype(str).tolist()
+    path = CACHE / f"thumbs_{mode}.npz"
+    if path.exists():
+        blob = np.load(path, allow_pickle=True)
+        saved = [str(case_id) for case_id in blob["case_id"]]
+        position = {case_id: i for i, case_id in enumerate(saved)}
+        if all(case_id in position for case_id in ids):
+            return [bytes(blob["jpeg"][position[case_id]]) for case_id in ids]
+    jpegs = []
+    for image_path in df["path"]:
+        image = Image.open(image_path).convert("RGB")
+        image.thumbnail((size, size))
+        buffer = io.BytesIO()
+        image.save(buffer, format="JPEG", quality=70)
+        image.close()
+        jpegs.append(buffer.getvalue())
+    CACHE.mkdir(parents=True, exist_ok=True)
+    np.savez_compressed(path, case_id=np.array(ids), jpeg=np.array(jpegs, dtype=object))
+    return jpegs
+
+
+def _frame(page: str):
+    """Show the saved page inside the notebook, so the dashed lines can be drawn."""
+    import anywidget
+    import traitlets
+
+    class _View(anywidget.AnyWidget):
+        _esm = """
+        function render({ model, el }) {
+          const frame = document.createElement("iframe");
+          frame.style.width = "100%";
+          frame.style.height = "980px";
+          frame.style.border = "0";
+          const blob = new Blob([model.get("page")], {type: "text/html"});
+          frame.src = URL.createObjectURL(blob);
+          el.appendChild(frame);
+        }
+        export default { render };
+        """
+        page = traitlets.Unicode().tag(sync=True)
+
+    return _View(page=page)
+
+
+def _marks(row, other) -> str:
+    bits = []
+    if str(row.y16) == str(other.y16) and str(row.y16) != "unknown":
+        bits.append("same diagnosis")
+    if str(row.patient_id) == str(other.patient_id) and str(row.patient_id) != "unknown":
+        bits.append("same patient")
+    if not bits:
+        return ""
+    return "<br><span style='color:#1a7f37'>" + ", ".join(bits) + "</span>"
+
+
+def _page(figure, marker, df, thumbs, idx, dist, colors, legends, color, xy) -> str:
+    points = []
+    for i, row in enumerate(df.itertuples(index=False)):
+        neighbors = []
+        for neighbor, distance in zip(idx[i], dist[i]):
+            other = df.iloc[int(neighbor)]
+            neighbors.append({
+                "i": int(neighbor),
+                "dist": f"{float(distance):.1f}",
+                "mark": _marks(row, other),
+            })
+        points.append({
+            "src": "data:image/jpeg;base64," + base64.b64encode(thumbs[i]).decode(),
+            "x": float(xy[i, 0]),
+            "y": float(xy[i, 1]),
+            "case_id": str(row.case_id),
+            "y16": html.escape(str(row.y16)),
+            "skin": html.escape(str(row.x_skintype)),
+            "site": html.escape(str(row.x_location)),
+            "neighbors": neighbors,
+        })
+    payload = {
+        "color": color,
+        "marker": marker,
+        "highlight": marker + 1,
+        "base": _BASE,
+        "near": _NEAR,
+        "focus": _FOCUS,
+        "columns": COLUMNS,
+        "colors": colors,
+        "legends": legends,
+        "points": points,
+    }
+    page = figure.to_html(full_html=True, include_plotlyjs=True, div_id="embedmap")
+    page = page.replace('<div style="height:100%; width:100%;">', '<div style="width:100%;">', 1)
+    page = page.replace('id="embedmap" class="plotly-graph-div" style="height:100%; width:100%;"',
+                        'id="embedmap" class="plotly-graph-div" style="width:100%;"', 1)
+    return page.replace("</body>", _PAGE.replace("__DATA__", json.dumps(payload)) + "</body>")
+
+
+def _in_notebook() -> bool:
+    try:
+        from IPython import get_ipython
+    except ImportError:
+        return False
+    shell = get_ipython()
+    return shell is not None and shell.__class__.__name__ == "ZMQInteractiveShell"
+
+
+_PAGE = r"""
+<style>
+  #wrap { position: relative; }
+  #bar { margin: 4px 24px 8px; font: 13px sans-serif; }
+  #legend { margin: 0 24px 8px; }
+  #links { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; }
+  #panel { margin: 8px 24px 28px; font-family: sans-serif; }
+  #panel .row { display: flex; flex-wrap: nowrap; gap: 8px; align-items: flex-start; overflow-x: auto; }
+  #panel figure { margin: 0; width: 104px; flex: 0 0 104px; }
+  #panel img { width: 104px; height: 104px; object-fit: cover; border-radius: 6px; background: #eee; border: 2px solid transparent; }
+  #panel figcaption { font-size: 11px; line-height: 1.3; margin-top: 4px; }
+</style>
+<div id="wrap">
+<div id="bar">color <select id="colorby"></select> <button id="unpin" type="button" disabled>Release</button></div>
+<div id="legend"></div>
+<svg id="links"></svg>
+<div id="panel"><p id="hint" style="color:#666">Hover previews the thumbnails. Click a dot to pin them. Click it again, click empty plot, or press Release.</p></div>
+</div>
+<script>
+const DATA = __DATA__;
+const colorby = document.getElementById("colorby");
+let column = DATA.color;
+let pinned = -1;
+let hovering = -1;
+const hint = document.getElementById("hint").outerHTML;
+Object.keys(DATA.columns).forEach((key) => {
+  const option = document.createElement("option");
+  option.value = key;
+  option.textContent = DATA.columns[key];
+  option.selected = key === DATA.color;
+  colorby.appendChild(option);
+});
+function legend(name) {
+  const box = document.getElementById("legend");
+  const items = DATA.legends[name];
+  if (!items) {
+    box.innerHTML = "<span style='color:#666;font:12px sans-serif'>Too many levels to list. Hover a point to read its label.</span>";
+    return;
+  }
+  box.innerHTML = "<div style='font:12px sans-serif;line-height:1.7'>" + items.map(
+    ([swatch, label]) => `<span style="margin-right:12px;white-space:nowrap"><i style="background:${swatch};width:9px;height:9px;display:inline-block;border-radius:2px;margin-right:4px"></i>${label}</span>`
+  ).join("") + "</div>";
+}
+function card(slot, point, caption) {
+  return `<figure id="card-${slot}"><img src="${point.src}"><figcaption>${caption}</figcaption></figure>`;
+}
+function render(i) {
+  const point = DATA.points[i];
+  const head = `<b>${point.case_id}</b><br>${point.y16}<br>${point.skin} · ${point.site}`;
+  const neighbors = point.neighbors.map((neighbor, rank) => {
+    const other = DATA.points[neighbor.i];
+    return card(rank + 1, other, `${neighbor.dist} · ${other.y16}${neighbor.mark}`);
+  }).join("");
+  document.getElementById("panel").innerHTML = `<div class="row">${card(0, point, head)}${neighbors}</div>`;
+}
+function pixel(i) {
+  const gd = document.getElementById("embedmap");
+  const xa = gd._fullLayout.xaxis;
+  const ya = gd._fullLayout.yaxis;
+  const point = DATA.points[i];
+  return [xa._offset + xa.l2p(point.x), ya._offset + ya.l2p(point.y)];
+}
+function drawLines(i) {
+  const wrap = document.getElementById("wrap");
+  const svg = document.getElementById("links");
+  const plot = document.getElementById("embedmap");
+  svg.setAttribute("width", wrap.scrollWidth);
+  svg.setAttribute("height", wrap.scrollHeight);
+  const origin = wrap.getBoundingClientRect();
+  const plotBox = plot.getBoundingClientRect();
+  const point = DATA.points[i];
+  const slots = [i, ...point.neighbors.map((neighbor) => neighbor.i)];
+  const lines = slots.map((index, slot) => {
+    const card = document.getElementById("card-" + slot);
+    if (!card) return "";
+    const [px, py] = pixel(index);
+    const box = card.getBoundingClientRect();
+    const x1 = plotBox.left - origin.left + px;
+    const y1 = plotBox.top - origin.top + py;
+    const x2 = box.left + box.width / 2 - origin.left;
+    const y2 = box.top - origin.top;
+    const color = DATA.colors[column][index];
+    const width = slot === 0 ? 1.8 : 1.1;
+    return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${color}" stroke-width="${width}" stroke-dasharray="5 4"/>`;
+  }).join("");
+  svg.innerHTML = lines;
+}
+function indexOf(point) {
+  if (!point || point.curveNumber !== DATA.marker) return null;
+  const index = point.pointNumber != null ? point.pointNumber : point.pointIndex;
+  return index == null ? null : index;
+}
+function after(done) {
+  return done && done.then ? done : Promise.resolve();
+}
+function showHighlight(i) {
+  const point = DATA.points[i];
+  const ids = [i, ...point.neighbors.map((neighbor) => neighbor.i)];
+  return after(Plotly.restyle("embedmap", {
+    x: [ids.map((j) => DATA.points[j].x)],
+    y: [ids.map((j) => DATA.points[j].y)],
+    "marker.size": [ids.map((_, rank) => rank === 0 ? DATA.focus : DATA.near)],
+    "marker.color": [ids.map((j) => DATA.colors[column][j])],
+  }, [DATA.highlight]));
+}
+function clearHighlight() {
+  return after(Plotly.restyle("embedmap", {x: [[]], y: [[]]}, [DATA.highlight]));
+}
+let pending = null;
+let busy = false;
+function apply(i) {
+  pending = i;
+  if (busy) return;
+  busy = true;
+  const step = () => {
+    const next = pending;
+    pending = null;
+    if (next == null) { busy = false; return; }
+    hovering = next;
+    render(next);
+    showHighlight(next).then(() => {
+      try { drawLines(next); } catch (error) {}
+      if (pending != null) step();
+      else busy = false;
+    }).catch(() => { busy = false; });
+  };
+  step();
+}
+const unpin = document.getElementById("unpin");
+function release() {
+  pinned = -1;
+  hovering = -1;
+  pending = null;
+  unpin.disabled = true;
+  document.getElementById("links").innerHTML = "";
+  document.getElementById("panel").innerHTML = hint;
+  clearHighlight();
+}
+function pin(i) {
+  if (pinned === i) { release(); return; }
+  pinned = i;
+  unpin.disabled = false;
+  apply(i);
+}
+unpin.onclick = () => { if (pinned >= 0) release(); };
+colorby.onchange = () => {
+  column = colorby.value;
+  Plotly.restyle("embedmap", {"marker.color": [DATA.colors[column]]}, [DATA.marker]);
+  legend(column);
+  if (hovering >= 0) showHighlight(hovering).then(() => drawLines(hovering));
+};
+legend(column);
+const plot = document.getElementById("embedmap");
+let pointClick = false;
+plot.on("plotly_hover", (event) => {
+  if (pinned >= 0) return;
+  const index = indexOf(event.points && event.points[0]);
+  if (index == null || index === hovering) return;
+  apply(index);
+});
+plot.on("plotly_click", (event) => {
+  const index = indexOf(event.points && event.points[0]);
+  if (index == null) return;
+  pointClick = true;
+  pin(index);
+});
+plot.addEventListener("click", () => {
+  setTimeout(() => {
+    if (pointClick) { pointClick = false; return; }
+    if (pinned >= 0) release();
+  }, 0);
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && pinned >= 0) release();
+});
+plot.on("plotly_relayout", () => { if (hovering >= 0) drawLines(hovering); });
+window.addEventListener("resize", () => { if (hovering >= 0) drawLines(hovering); });
+</script>
+"""

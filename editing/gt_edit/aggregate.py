@@ -13,9 +13,13 @@ import sys
 from pathlib import Path
 
 GT_ROOT = Path(__file__).resolve().parent
+EDITING = GT_ROOT.parent
 sys.path.insert(0, str(GT_ROOT))
+if str(EDITING / "shared") not in sys.path:
+    sys.path.insert(0, str(EDITING / "shared"))
 
 import settings as S
+from retrieval_diagnostics import diagnostics as _diag
 
 # metric, folder, file stem, numerator field, denominator field
 COLUMNS = (
@@ -26,6 +30,18 @@ COLUMNS = (
     ("OOD locality", "ood", "generality", "n_kept", "n_orig_correct"),
     ("OOD accuracy before", "ood", "generality", "n_correct_before", "n"),
     ("OOD accuracy after", "ood", "generality", "n_correct", "n"),
+)
+
+# Diagnostic columns derived from case-level data.
+# (display name, folder, file stem, field from diagnostics())
+DIAG_COLUMNS = (
+    ("Retrieval acc (reliability)", "perturb", "reliability", "retrieval_accuracy"),
+    ("Copy rate (reliability)", "perturb", "reliability", "copy_rate"),
+    ("Retrieval acc (text gen)", "perturb", "text_generality", "retrieval_accuracy"),
+    ("Copy rate (text gen)", "perturb", "text_generality", "copy_rate"),
+    ("Retrieval acc (image gen)", "perturb", "image_generality", "retrieval_accuracy"),
+    ("Copy rate (image gen)", "perturb", "image_generality", "copy_rate"),
+    ("Copy rate (OOD)", "ood", "generality", "copy_rate"),
 )
 
 
@@ -43,16 +59,16 @@ def _read(path: Path):
     return json.loads(path.read_text())
 
 
-def _draws(model_short: str, p: int):
-    root = S.results_base() / model_short / f"p{int(p)}"
+def _draws(model_short: str, p: int, scaler_dataset: str | None = None):
+    root = S.results_base(scaler_dataset) / model_short / f"p{int(p)}"
     if not root.is_dir():
         return []
     return sorted(path for path in root.iterdir() if path.is_dir() and path.name.startswith("b"))
 
 
-def collect():
+def collect(scaler_dataset: str | None = None):
     rows = []
-    base = S.results_base()
+    base = S.results_base(scaler_dataset)
     if not base.is_dir():
         return rows
     models = sorted(path.name for path in base.iterdir() if path.is_dir())
@@ -63,7 +79,7 @@ def collect():
         )
         for p_dir in p_dirs:
             p = int(float(p_dir.name[1:]))
-            draws = _draws(model_short, p)
+            draws = _draws(model_short, p, scaler_dataset)
             for metric, folder, stem, num_key, den_key in COLUMNS:
                 rates, nums, dens = [], [], []
                 for draw in draws:
@@ -87,6 +103,56 @@ def collect():
                     "n_draws": len(rates),
                     "mean_numerator": statistics.mean(nums),
                     "mean_denominator": statistics.mean(dens),
+                })
+    return rows
+
+
+def _get_diag(payload, field):
+    """Get a diagnostic field, computing from case data if not in summary."""
+    if payload is None:
+        return None
+    value = payload.get(field)
+    if value is not None:
+        return value
+    cases = payload.get("cases")
+    if not cases:
+        return None
+    d = _diag(cases)
+    return d.get(field)
+
+
+def collect_diagnostics(scaler_dataset: str | None = None):
+    """Collect retrieval accuracy and copy success rate across draws."""
+    rows = []
+    base = S.results_base(scaler_dataset)
+    if not base.is_dir():
+        return rows
+    models = sorted(p.name for p in base.iterdir() if p.is_dir())
+    for model_short in models:
+        p_dirs = sorted(
+            (p for p in (base / model_short).iterdir() if p.is_dir() and p.name.startswith("p")),
+            key=lambda p: float(p.name[1:]),
+        )
+        for p_dir in p_dirs:
+            p = int(float(p_dir.name[1:]))
+            draws = _draws(model_short, p, scaler_dataset)
+            for diag_name, folder, stem, field in DIAG_COLUMNS:
+                values = []
+                for draw in draws:
+                    payload = _read(draw / folder / f"{stem}__{S.USER}__{model_short}.json")
+                    val = _get_diag(payload, field)
+                    if val is not None:
+                        values.append(val)
+                if not values:
+                    continue
+                std = statistics.stdev(values) if len(values) >= 2 else 0.0
+                rows.append({
+                    "model": model_short,
+                    "p": p,
+                    "metric": diag_name,
+                    "mean": statistics.mean(values),
+                    "std": std,
+                    "n_draws": len(values),
                 })
     return rows
 

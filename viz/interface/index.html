@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Embedding space</title>
+  <script src="/plotly.js"></script>
+  <style>
+    body { margin: 0; font: 14px sans-serif; color: #222; }
+    header { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: end; padding: 12px 16px; }
+    label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #444; }
+    select, input { font: 14px sans-serif; padding: 4px 6px; }
+    button { font: 14px sans-serif; padding: 6px 16px; }
+    #status { padding: 0 16px 8px; color: #444; }
+    #status.error { color: #a32020; }
+    #legend { padding: 0 16px 8px; }
+    #stage { position: relative; }
+    #plot { width: 100%; }
+    #links { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; }
+    #panel { margin: 8px 24px 28px; font-family: sans-serif; }
+    #panel .row { display: flex; flex-wrap: nowrap; gap: 8px; align-items: flex-start; overflow-x: auto; }
+    #panel figure { margin: 0; width: 104px; flex: 0 0 104px; }
+    #panel img { width: 104px; height: 104px; object-fit: cover; border-radius: 6px; background: #eee; border: 2px solid transparent; }
+    #panel figcaption { font-size: 11px; line-height: 1.3; margin-top: 4px; }
+  </style>
+</head>
+<body>
+  <header>
+    <label>encoder <select id="encoder"></select></label>
+    <label>image <select id="mode"></select></label>
+    <label>layout <select id="layout"></select></label>
+    <label>color <select id="color"></select></label>
+    <label>downsample <input id="downsample" placeholder="all" size="6"></label>
+    <button id="run" type="button">Run</button>
+  </header>
+  <div id="status">Loading the list of cached embeddings.</div>
+  <div id="legend"></div>
+  <div id="stage">
+    <div id="plot"></div>
+    <svg id="links"></svg>
+    <div id="panel"><p id="hint" style="color:#666">Hover previews the thumbnails. Click a dot to pin them. Click empty plot to release.</p></div>
+  </div>
+  <script>
+    const status = document.getElementById("status");
+    const hint = document.getElementById("hint").outerHTML;
+    let marker = 0;
+    let plotted = false;
+    let pinned = -1;
+    let hovering = -1;
+    let neighbors = [];
+    let xy = [];
+    let colors = [];
+    let base = 7;
+    let near = 16;
+    let focus = 24;
+    let pointClick = false;
+    let column = "y16";
+
+    function fill(select, options, value) {
+      select.innerHTML = "";
+      options.forEach(([val, label]) => {
+        const option = document.createElement("option");
+        option.value = val;
+        option.textContent = label;
+        option.selected = val === value;
+        select.appendChild(option);
+      });
+    }
+
+    function say(text, isError) {
+      status.textContent = text;
+      status.className = isError ? "error" : "";
+    }
+
+    function indexOf(point) {
+      if (!point) return null;
+      if (point.curveNumber != null && point.curveNumber !== marker) return null;
+      const index = point.pointNumber != null ? point.pointNumber : point.pointIndex;
+      return index == null ? null : index;
+    }
+
+    function sizesFor(i) {
+      const close = new Set(neighbors[i]);
+      return xy.map((_, j) => j === i ? focus : close.has(j) ? near : base);
+    }
+
+    function enlarge(i) {
+      const done = Plotly.restyle("plot", { "marker.size": [sizesFor(i)] }, [marker]);
+      return done && done.then ? done : Promise.resolve();
+    }
+
+    function release() {
+      pinned = -1;
+      hovering = -1;
+      document.getElementById("links").innerHTML = "";
+      document.getElementById("panel").innerHTML = hint;
+      if (plotted) Plotly.restyle("plot", { "marker.size": [xy.map(() => base)] }, [marker]);
+    }
+
+    function pixel(i) {
+      const gd = document.getElementById("plot");
+      const xa = gd._fullLayout.xaxis;
+      const ya = gd._fullLayout.yaxis;
+      return [xa._offset + xa.l2p(xy[i][0]), ya._offset + ya.l2p(xy[i][1])];
+    }
+
+    function drawLines(i) {
+      const stage = document.getElementById("stage");
+      const svg = document.getElementById("links");
+      const plot = document.getElementById("plot");
+      svg.setAttribute("width", stage.scrollWidth);
+      svg.setAttribute("height", stage.scrollHeight);
+      const origin = stage.getBoundingClientRect();
+      const plotBox = plot.getBoundingClientRect();
+      const slots = [i, ...neighbors[i]];
+      svg.innerHTML = slots.map((index, slot) => {
+        const card = document.getElementById("card-" + slot);
+        if (!card) return "";
+        const [px, py] = pixel(index);
+        const box = card.getBoundingClientRect();
+        const x1 = plotBox.left - origin.left + px;
+        const y1 = plotBox.top - origin.top + py;
+        const x2 = box.left + box.width / 2 - origin.left;
+        const y2 = box.top - origin.top;
+        const color = colors[index];
+        const width = slot === 0 ? 1.8 : 1.1;
+        return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${color}" stroke-width="${width}" stroke-dasharray="5 4"/>`;
+      }).join("");
+    }
+
+    function renderCards(cards) {
+      document.getElementById("panel").innerHTML =
+        '<div class="row">' +
+        cards.map((card, slot) =>
+          `<figure id="card-${slot}"><img src="${card.src}"><figcaption>${card.caption}</figcaption></figure>`
+        ).join("") + '</div>';
+    }
+
+    async function preview(i) {
+      hovering = i;
+      const response = await fetch("/api/click?i=" + i);
+      const data = await response.json();
+      if (hovering !== i) return;
+      renderCards(data.cards);
+      enlarge(i).then(() => drawLines(i));
+    }
+
+    function pin(i) {
+      pinned = i;
+      preview(i);
+    }
+
+    function bind() {
+      const plot = document.getElementById("plot");
+      plot.on("plotly_hover", (event) => {
+        if (pinned >= 0) return;
+        const index = indexOf(event.points && event.points[0]);
+        if (index == null || index === hovering) return;
+        preview(index);
+      });
+      plot.on("plotly_click", (event) => {
+        const index = indexOf(event.points && event.points[0]);
+        if (index == null) return;
+        pointClick = true;
+        pin(index);
+      });
+      plot.on("plotly_relayout", () => { if (pinned >= 0) drawLines(pinned); });
+    }
+
+    document.getElementById("plot").addEventListener("click", () => {
+      if (pointClick) {
+        pointClick = false;
+        return;
+      }
+      if (pinned >= 0) release();
+    });
+
+    async function run() {
+      say("Starting.");
+      document.getElementById("run").disabled = true;
+      pinned = -1;
+      hovering = -1;
+      document.getElementById("links").innerHTML = "";
+      document.getElementById("panel").innerHTML = hint;
+      const body = {
+        encoder: document.getElementById("encoder").value,
+        mode: document.getElementById("mode").value,
+        layout: document.getElementById("layout").value,
+        color: document.getElementById("color").value,
+        downsample: document.getElementById("downsample").value,
+      };
+      try {
+        const response = await fetch("/api/run", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        });
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+        let final = null;
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split("\n");
+          buffer = lines.pop();
+          for (const line of lines) {
+            if (!line.startsWith("data: ")) continue;
+            const msg = JSON.parse(line.slice(6));
+            if (msg.error) { say(msg.error, true); return; }
+            if (msg.progress) say(msg.progress);
+            if (msg.done) final = msg;
+          }
+        }
+        if (!final) { say("No result from the server.", true); return; }
+        marker = final.marker;
+        neighbors = final.neighbors;
+        xy = final.xy;
+        colors = final.colors;
+        column = document.getElementById("color").value;
+        base = final.base;
+        near = final.near;
+        focus = final.focus;
+        document.getElementById("legend").innerHTML = final.legend;
+        Plotly.newPlot("plot", final.figure.data, final.figure.layout, { responsive: true, scrollZoom: true });
+        bind();
+        plotted = true;
+        say(final.status);
+      } finally {
+        document.getElementById("run").disabled = false;
+      }
+    }
+
+    document.getElementById("color").addEventListener("change", async () => {
+      if (!plotted) return;
+      const name = document.getElementById("color").value;
+      const response = await fetch("/api/color?name=" + encodeURIComponent(name));
+      const data = await response.json();
+      if (data.error) return;
+      colors = data.colors;
+      column = name;
+      document.getElementById("legend").innerHTML = data.legend;
+      Plotly.restyle("plot", { "marker.color": [data.colors] }, [data.marker]);
+      if (pinned >= 0) drawLines(pinned);
+    });
+    window.addEventListener("resize", () => { if (pinned >= 0) drawLines(pinned); });
+    document.getElementById("run").addEventListener("click", run);
+
+    fetch("/api/meta").then((r) => r.json()).then((meta) => {
+      fill(document.getElementById("encoder"), meta.encoders.map((n) => [n, n]), "panderm");
+      fill(document.getElementById("mode"), meta.modes.map((n) => [n, n]), "dscope");
+      fill(document.getElementById("layout"), meta.layouts.map((n) => [n, n]), "umap");
+      fill(document.getElementById("color"), Object.entries(meta.columns), "y16");
+      const ready = meta.ready.map((item) => item.encoder + " " + item.mode).join(", ");
+      const waiting = meta.waiting.map((item) => item.encoder + " " + item.mode).join(", ");
+      say("Cached: " + (ready || "none") + (waiting ? ". Still encoding: " + waiting : "."));
+    }).catch((err) => say("Failed to load metadata: " + err, true));
+  </script>
+</body>
+</html>

@@ -3,8 +3,11 @@
 
 The VLM loads once. Each draw builds a new codebook from that draw's sample
 and reuses the perturb and OOD scorers. Results land under
-results/gt_edit/panderm_derm_dscope/{model}/p{p}/b{draw}/, away from the
-human-annotation runs. A finished draw is skipped, so a resubmit continues.
+results/gt_edit/{tag}/{model}/p{p}/b{draw}/, away from the human-annotation
+runs. A finished draw is skipped, so a resubmit continues.
+
+Default config: dscope retrieval, PanDerm encoder, dscope scaler with
+lang_scaler=1 (image-dominant). Override via settings.py or --scaler-dataset.
 
     python run.py --model medgemma --p 10
     python run.py --model dermatollama --p 50 --draw-offset 4 --n-draws 6
@@ -41,10 +44,10 @@ def _suite_cls():
     return module.Suite, module.PERTURB_ROOT, module.OOD_ROOT
 
 
-def _pending(perturb, ood, model_short, p, draw_ids, overwrite, resume):
+def _pending(perturb, ood, model_short, p, draw_ids, overwrite, resume, scaler_dataset=None):
     pending = []
     for draw in draw_ids:
-        root = S.draw_dir(model_short, p, draw)
+        root = S.draw_dir(model_short, p, draw, scaler_dataset)
         perturb_out = root / "perturb"
         ood_out = root / "ood"
         do_perturb = perturb.eval.needs_compute(
@@ -78,12 +81,13 @@ def _write_meta(root, model_short, p, draw, seed, n_errors, n_correct, edited, o
     return payload
 
 
-def run(model_short, p, *, n_draws, draw_offset, overwrite, resume):
+def run(model_short, p, *, n_draws, draw_offset, overwrite, resume, scaler_dataset=None):
+    scaler_dataset = scaler_dataset or S.SCALER_DATASET
     errors, correct = load_cases(model_short, S.RETRIEVAL_IMAGE)
     print(
         f"{model_short}: {len(errors)} errors, {len(correct)} correct, "
         f"p={p} draws={draw_offset}..{draw_offset + n_draws - 1} "
-        f"encoder={S.IMAGE_ENCODER} scaler={S.SCALER_DATASET} "
+        f"encoder={S.IMAGE_ENCODER} scaler={scaler_dataset} "
         f"retrieval={S.RETRIEVAL_IMAGE}",
         flush=True,
     )
@@ -95,7 +99,7 @@ def run(model_short, p, *, n_draws, draw_offset, overwrite, resume):
     perturb = Suite(perturb_root)
     ood = Suite(ood_root)
     draw_ids = list(range(draw_offset, draw_offset + n_draws))
-    pending = _pending(perturb, ood, model_short, p, draw_ids, overwrite, resume)
+    pending = _pending(perturb, ood, model_short, p, draw_ids, overwrite, resume, scaler_dataset)
     if not pending:
         print(f"{model_short} p={p}: all {len(draw_ids)} draws loaded")
         return
@@ -113,12 +117,13 @@ def run(model_short, p, *, n_draws, draw_offset, overwrite, resume):
         image_encoder=S.IMAGE_ENCODER,
         image_pool=S.IMAGE_POOL,
         text_encoder=S.TEXT_ENCODER,
-        scaler_dataset=S.SCALER_DATASET,
+        scaler_dataset=scaler_dataset,
+        lang_scaler=S.LANG_SCALER,
         reject_threshold=S.REJECT_THRESHOLD,
     )
     try:
         for draw in draw_ids:
-            root = S.draw_dir(model_short, p, draw)
+            root = S.draw_dir(model_short, p, draw, scaler_dataset)
             perturb_out = root / "perturb"
             ood_out = root / "ood"
             do_perturb = perturb.eval.needs_compute(
@@ -181,6 +186,8 @@ def main():
     ap.add_argument("--p", required=True, type=float)
     ap.add_argument("--n-draws", type=int, default=S.N_DRAWS)
     ap.add_argument("--draw-offset", type=int, default=0)
+    ap.add_argument("--scaler-dataset", default=None,
+                    help="Override scaler dataset (default: settings.py value).")
     ap.add_argument("--overwrite", action="store_true")
     ap.add_argument("--no-resume", action="store_true")
     args = ap.parse_args()
@@ -192,6 +199,7 @@ def main():
         args.model, int(args.p),
         n_draws=args.n_draws, draw_offset=args.draw_offset,
         overwrite=args.overwrite, resume=not args.no_resume,
+        scaler_dataset=args.scaler_dataset,
     )
 
 

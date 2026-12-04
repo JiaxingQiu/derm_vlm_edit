@@ -153,6 +153,8 @@ def _format_scores(payload):
 
 
 def _write(out_dir, metric, user, model_short, annot, n_ok, rows, extra=None):
+    from retrieval_diagnostics import diagnostics
+
     n = len(rows)
     payload = {
         "user": user,
@@ -167,10 +169,13 @@ def _write(out_dir, metric, user, model_short, annot, n_ok, rows, extra=None):
     if extra:
         payload.update(extra)
     payload.update(_slice_counts(rows))
+    payload.update(diagnostics(rows))
     path = result_path(out_dir, metric, user, model_short)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(payload, indent=2, ensure_ascii=False))
-    print(f"{metric}: {user} / {model_short}: {_format_scores(payload)}")
+    cr = payload.get("copy_rate")
+    _diag = f"  copy_rate={cr:.2f}" if cr is not None else ""
+    print(f"{metric}: {user} / {model_short}: {_format_scores(payload)}{_diag}")
     return payload
 
 

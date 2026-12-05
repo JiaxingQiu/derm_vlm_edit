@@ -42,11 +42,11 @@ class TrainConfig:
     epochs: int = 5
     ema_decay: float = 0.99
     seed: int = 42
-    chunk: int = 8
     pool: str = "cls"
     device: str = "cpu"
     n_train: int = N_TRAIN
     n_val: int = N_VAL
+    patience: int = 3
     checkpoint: Path | None = None
     overwrite: bool = False
     views: ViewConfig = ViewConfig()
@@ -95,6 +95,8 @@ def train(config: TrainConfig) -> Path:
         f"train={len(train_paths)} val={len(val_paths)} rank={config.rank} device={device}"
     )
     history = {"epoch": [], "train": [], "val": []}
+    best_val = float("inf")
+    wait = 0
     for epoch in range(config.epochs):
         train_loss = _mean_loss(
             encoder, adapters, objective, train_paths, config,
@@ -107,10 +109,21 @@ def train(config: TrainConfig) -> Path:
         history["epoch"].append(epoch + 1)
         history["train"].append(train_loss)
         history["val"].append(val_loss)
-        _print_history(history)
+        improved = val_loss < best_val
+        _print_row(history, improved=improved)
         _save_history(destination, history)
+        if improved:
+            best_val = val_loss
+            wait = 0
+            save(destination, adapters, base=config.encoder, objective=objective_name, rank=config.rank)
+        else:
+            wait += 1
+            if config.patience > 0 and wait >= config.patience:
+                print(f"[unpredemb] early stop at epoch {epoch + 1} (patience={config.patience})", flush=True)
+                break
 
-    save(destination, adapters, base=config.encoder, objective=objective_name, rank=config.rank)
+    if wait == 0:
+        save(destination, adapters, base=config.encoder, objective=objective_name, rank=config.rank)
     print(f"[unpredemb] saved {destination}")
     return destination
 
@@ -134,11 +147,11 @@ def _mean_loss(encoder, adapters, objective, paths, config, *, optimizer, ema_de
         if updating:
             optimizer.zero_grad(set_to_none=True)
             with torch.enable_grad():
-                online = embed(encoder, views, chunk=config.chunk)
+                online = embed(encoder, views, chunk=len(views))
             set_target_mode(adapters, True)
             try:
                 with torch.no_grad():
-                    target = embed(encoder, views, chunk=config.chunk)
+                    target = embed(encoder, views, chunk=len(views))
             finally:
                 set_target_mode(adapters, False)
             loss = objective(online, target)
@@ -150,9 +163,9 @@ def _mean_loss(encoder, adapters, objective, paths, config, *, optimizer, ema_de
             set_target_mode(adapters, False)
             try:
                 with torch.no_grad():
-                    online = embed(encoder, views, chunk=config.chunk)
+                    online = embed(encoder, views, chunk=len(views))
                     set_target_mode(adapters, True)
-                    target = embed(encoder, views, chunk=config.chunk)
+                    target = embed(encoder, views, chunk=len(views))
                     loss = objective(online, target)
             finally:
                 set_target_mode(adapters, False)
@@ -165,10 +178,14 @@ def _mean_loss(encoder, adapters, objective, paths, config, *, optimizer, ema_de
     return total / len(order)
 
 
-def _print_history(history: dict) -> None:
-    print(f"{'epoch':>5}  {'train':>8}  {'val':>8}", flush=True)
-    for epoch, train_loss, val_loss in zip(history["epoch"], history["train"], history["val"]):
-        print(f"{epoch:5d}  {train_loss:8.4f}  {val_loss:8.4f}", flush=True)
+def _print_row(history: dict, *, improved: bool = False) -> None:
+    if len(history["epoch"]) == 1:
+        print(f"{'epoch':>5}  {'train':>8}  {'val':>8}", flush=True)
+    epoch = history["epoch"][-1]
+    train_loss = history["train"][-1]
+    val_loss = history["val"][-1]
+    mark = " *" if improved else ""
+    print(f"{epoch:5d}  {train_loss:8.4f}  {val_loss:8.4f}{mark}", flush=True)
 
 
 def _save_history(checkpoint: Path, history: dict) -> None:
@@ -221,7 +238,6 @@ def _parse() -> TrainConfig:
     parser.add_argument("--epochs", type=int, default=5)
     parser.add_argument("--ema-decay", type=float, default=0.99)
     parser.add_argument("--seed", type=int, default=42)
-    parser.add_argument("--chunk", type=int, default=8)
     parser.add_argument("--pool", default="cls", choices=["cls", "mean"])
     parser.add_argument("--device", default=None)
     parser.add_argument("--n-train", type=int, default=N_TRAIN)
@@ -247,7 +263,6 @@ def _parse() -> TrainConfig:
         epochs=args.epochs,
         ema_decay=args.ema_decay,
         seed=args.seed,
-        chunk=args.chunk,
         pool=args.pool,
         device=_device(args.device),
         n_train=args.n_train,

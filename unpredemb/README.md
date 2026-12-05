@@ -12,12 +12,12 @@ Train a LoRA on the last block of a frozen pretrained encoder so that views of t
 
 ## Views (per dermoscopy image)
 
-- Color temperature
-- Blur
-- Brightness
-- Crops: split the image into a 4×4 grid and keep all 2×2 crops (9) and all 3×3 crops (4)
+- Color temperature: 6 shifts
+- Crops: a 4×4 grid, all 2×2 windows (9) and all 3×3 windows (4)
+- Hair: 2 light copies and 2 dense copies, thin dark strands
+- Purple markers: 2 copies, six ink scribbles around the lesion
 
-Later add-ons (possibly generated): synthetic hair, microscope artifacts, purple skin markers.
+Blur and brightness stay in the code. Their copy lists are empty, so they add no views. Crops already change how much of the dermoscope border is visible.
 
 ## Objectives (ablatable)
 

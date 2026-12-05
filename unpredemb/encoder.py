@@ -28,7 +28,7 @@ from reasonedit.encoders.panderm import PanDermEncoder
 from unpredemb.lora import attach, load_weights, read_checkpoint, set_alpha
 from unpredemb.objectives import canonical_objective
 
-CHECKPOINTS = Path(__file__).resolve().parent / "checkpoints"
+CHECKPOINTS = Path(__file__).resolve().parent / "ckpts"
 _BASES = {
     "dinov2": DINOv2Encoder,
     "panderm": PanDermEncoder,

@@ -13,10 +13,6 @@ __pycache__/
 .ipynb_checkpoints/
 
 
-# HF / caches
-hf_cache/
-.cache/
-
 .env
 .openai_key
 .azure_key
@@ -25,11 +21,11 @@ tokens.py
 
 # Results / artifacts
 results/
-viz/cache/
-viz/.cache/
+hf_cache/
+cache/
+.cache/
 viz/out/
 ckpts/
-jobs/
 wandb/
 log/
 

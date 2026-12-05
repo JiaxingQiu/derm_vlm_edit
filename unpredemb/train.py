@@ -11,6 +11,7 @@ import argparse
 import json
 import random
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -47,6 +48,7 @@ class TrainConfig:
     n_train: int = N_TRAIN
     n_val: int = N_VAL
     patience: int = 3
+    batch_size: int = 8
     checkpoint: Path | None = None
     overwrite: bool = False
     views: ViewConfig = ViewConfig()
@@ -89,15 +91,22 @@ def train(config: TrainConfig) -> Path:
     parameters = adapter_parameters(adapters)
     parameters += [param for param in objective.parameters() if param.requires_grad]
     optimizer = torch.optim.AdamW(parameters, lr=config.lr, weight_decay=0.01)
+    scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
+        optimizer, T_max=max(config.epochs, 1), eta_min=config.lr * 0.01,
+    )
 
+    if device.startswith("cuda"):
+        torch.backends.cudnn.benchmark = True
     print(
         f"[unpredemb] {config.encoder} {objective_name}  "
-        f"train={len(train_paths)} val={len(val_paths)} rank={config.rank} device={device}"
+        f"train={len(train_paths)} val={len(val_paths)} "
+        f"batch={max(int(config.batch_size), 1)} rank={config.rank} device={device}"
     )
-    history = {"epoch": [], "train": [], "val": []}
+    history = {"epoch": [], "train": [], "val": [], "lr": []}
     best_val = float("inf")
     wait = 0
     for epoch in range(config.epochs):
+        lr = optimizer.param_groups[0]["lr"]
         train_loss = _mean_loss(
             encoder, adapters, objective, train_paths, config,
             optimizer=optimizer, ema_decay=config.ema_decay, epoch=epoch,
@@ -109,9 +118,11 @@ def train(config: TrainConfig) -> Path:
         history["epoch"].append(epoch + 1)
         history["train"].append(train_loss)
         history["val"].append(val_loss)
+        history["lr"].append(lr)
         improved = val_loss < best_val
         _print_row(history, improved=improved)
         _save_history(destination, history)
+        scheduler.step()
         if improved:
             best_val = val_loss
             wait = 0
@@ -129,7 +140,12 @@ def train(config: TrainConfig) -> Path:
 
 
 def _mean_loss(encoder, adapters, objective, paths, config, *, optimizer, ema_decay, epoch) -> float:
-    """View-agreement loss. ``optimizer`` set means a training pass with an EMA update."""
+    """View-agreement loss. ``optimizer`` set means a training pass with an EMA update.
+
+    Several images share one forward. The loss is still the mean of the
+    per-image view losses, so views of different images are not matched.
+    The next batch of views is built while the current batch is on the GPU.
+    """
     updating = optimizer is not None
     objective.train(updating)
     order = list(paths)
@@ -137,55 +153,97 @@ def _mean_loss(encoder, adapters, objective, paths, config, *, optimizer, ema_de
         random.shuffle(order)
     if not order:
         return float("nan")
+    batches = list(_chunks(order, max(int(config.batch_size), 1)))
     total = 0.0
-    for step, path in enumerate(order, start=1):
+    seen = 0
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        pending = pool.submit(_view_groups, batches[0], config)
+        for step, _batch in enumerate(batches, start=1):
+            groups = pending.result()
+            if step < len(batches):
+                pending = pool.submit(_view_groups, batches[step], config)
+            if updating:
+                optimizer.zero_grad(set_to_none=True)
+            loss = _batch_loss(encoder, adapters, objective, groups, updating=updating)
+            if updating:
+                loss.backward()
+                optimizer.step()
+                decay = ema_decay ** len(groups)
+                update_target(adapters, decay)
+                objective.update_target(decay)
+            total += float(loss.detach()) * len(groups)
+            seen += len(groups)
+            _close_groups(groups)
+            if updating and epoch == 0 and step == 1:
+                print(
+                    f"[unpredemb] batch {len(groups)} images, {len(groups[0])} views each",
+                    flush=True,
+                )
+    return total / seen
+
+
+def _chunks(items: list, size: int):
+    for start in range(0, len(items), size):
+        yield items[start:start + size]
+
+
+def _view_groups(paths: list[Path], config: TrainConfig) -> list[list]:
+    groups = []
+    for path in paths:
         image = load_rgb(path)
         views = [image, *make_views(image, config.views)]
         if len(views) < 2:
             image.close()
             raise RuntimeError("Each image needs at least one altered view")
-        if updating:
-            optimizer.zero_grad(set_to_none=True)
-            with torch.enable_grad():
-                online = embed(encoder, views, chunk=len(views))
-            set_target_mode(adapters, True)
-            try:
-                with torch.no_grad():
-                    target = embed(encoder, views, chunk=len(views))
-            finally:
-                set_target_mode(adapters, False)
-            loss = objective(online, target)
-            loss.backward()
-            optimizer.step()
-            update_target(adapters, ema_decay)
-            objective.update_target(ema_decay)
-        else:
-            set_target_mode(adapters, False)
-            try:
-                with torch.no_grad():
-                    online = embed(encoder, views, chunk=len(views))
-                    set_target_mode(adapters, True)
-                    target = embed(encoder, views, chunk=len(views))
-                    loss = objective(online, target)
-            finally:
-                set_target_mode(adapters, False)
-        total += float(loss.detach())
-        image.close()
-        for view in views[1:]:
+        groups.append(views)
+    return groups
+
+
+def _close_groups(groups: list[list]) -> None:
+    for views in groups:
+        for view in views:
             view.close()
-        if updating and epoch == 0 and step == 1:
-            print(f"[unpredemb] {len(views)} views per image", flush=True)
-    return total / len(order)
+
+
+def _batch_loss(encoder, adapters, objective, groups, *, updating: bool) -> torch.Tensor:
+    """One forward over every view in the batch, then a loss per image."""
+    flat = [view for group in groups for view in group]
+    if updating:
+        with torch.enable_grad():
+            online = embed(encoder, flat, chunk=len(flat))
+        set_target_mode(adapters, True)
+        try:
+            with torch.no_grad():
+                target = embed(encoder, flat, chunk=len(flat))
+        finally:
+            set_target_mode(adapters, False)
+    else:
+        set_target_mode(adapters, False)
+        try:
+            with torch.no_grad():
+                online = embed(encoder, flat, chunk=len(flat))
+                set_target_mode(adapters, True)
+                target = embed(encoder, flat, chunk=len(flat))
+        finally:
+            set_target_mode(adapters, False)
+    losses = []
+    start = 0
+    for group in groups:
+        count = len(group)
+        losses.append(objective(online[start:start + count], target[start:start + count]))
+        start += count
+    return torch.stack(losses).mean()
 
 
 def _print_row(history: dict, *, improved: bool = False) -> None:
     if len(history["epoch"]) == 1:
-        print(f"{'epoch':>5}  {'train':>8}  {'val':>8}", flush=True)
+        print(f"{'epoch':>5}  {'lr':>8}  {'train':>8}  {'val':>8}", flush=True)
     epoch = history["epoch"][-1]
+    lr = history["lr"][-1]
     train_loss = history["train"][-1]
     val_loss = history["val"][-1]
     mark = " *" if improved else ""
-    print(f"{epoch:5d}  {train_loss:8.4f}  {val_loss:8.4f}{mark}", flush=True)
+    print(f"{epoch:5d}  {lr:8.1e}  {train_loss:8.4f}  {val_loss:8.4f}{mark}", flush=True)
 
 
 def _save_history(checkpoint: Path, history: dict) -> None:
@@ -242,18 +300,21 @@ def _parse() -> TrainConfig:
     parser.add_argument("--device", default=None)
     parser.add_argument("--n-train", type=int, default=N_TRAIN)
     parser.add_argument("--n-val", type=int, default=N_VAL)
+    parser.add_argument("--batch-size", type=int, default=8, help="Images per training step")
     parser.add_argument("--checkpoint", type=Path, default=None)
     parser.add_argument("--overwrite", action="store_true")
-    parser.add_argument("--no-temperature", action="store_true")
-    parser.add_argument("--no-blur", action="store_true")
-    parser.add_argument("--no-brightness", action="store_true")
+    parser.add_argument("--n-views", type=int, default=25)
+    parser.add_argument("--crop-prob", type=float, default=0.7)
+    parser.add_argument("--hair-prob", type=float, default=0.4)
+    parser.add_argument("--marker-prob", type=float, default=0.3)
     parser.add_argument("--no-crops", action="store_true")
     args = parser.parse_args()
     views = ViewConfig(
-        temperature=not args.no_temperature,
-        blur=not args.no_blur,
-        brightness=not args.no_brightness,
-        crops=not args.no_crops,
+        n=args.n_views,
+        crop=not args.no_crops,
+        crop_prob=args.crop_prob,
+        hair_prob=args.hair_prob,
+        marker_prob=args.marker_prob,
     )
     return TrainConfig(
         encoder=args.encoder,
@@ -267,6 +328,7 @@ def _parse() -> TrainConfig:
         device=_device(args.device),
         n_train=args.n_train,
         n_val=args.n_val,
+        batch_size=args.batch_size,
         checkpoint=args.checkpoint,
         overwrite=args.overwrite,
         views=views,

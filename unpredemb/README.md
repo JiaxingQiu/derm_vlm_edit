@@ -10,14 +10,16 @@ Pretrained encoders (PanDerm, DINOv2, BiomedCLIP) produce embeddings dominated b
 
 Train a LoRA on the last block of a frozen pretrained encoder so that views of the same image, differing only in unpredictable information, embed close together. No labels or reasoning are used. `α = 0` is the original encoder; `α = 1` is the tuned one.
 
-## Views (per dermoscopy image)
+## Views (composed random sampling)
 
-- Color temperature: 6 shifts
-- Crops: a 4×4 grid, all 2×2 windows (9) and all 3×3 windows (4)
-- Hair: 2 light copies and 2 dense copies, thin dark strands
-- Purple markers: 2 copies, six ink scribbles around the lesion
+Each view is a **composition** of independent random choices applied in sequence:
 
-Blur and brightness stay in the code. Their copy lists are empty, so they add no views. Crops already change how much of the dermoscope border is visible.
+1. **Temperature** — always applied. A delta is sampled uniformly from the configured shifts (default 6 values from −0.50 to +0.50).
+2. **Crop** — hierarchical. With probability `1 - crop_prob` (default 0.3) the full frame is kept. Otherwise one of 13 windows (9 half-frame + 4 three-quarter) is sampled uniformly, so the cropped states share probability `crop_prob` (default 0.7).
+3. **Hair** — with probability `hair_prob` (default 0.4). A variant is sampled: light (12 strands) or dense (70 strands). Strands stay close to one main direction, with a few leaning away.
+4. **Purple markers** — with probability `marker_prob` (default 0.3). Six ink scribbles on a ring around the center.
+
+The parameter `n` (default 25) controls how many composed views are drawn per image. The original unedited image is always view 0, so training sees `n + 1` images total.
 
 ## Objectives (ablatable)
 
@@ -30,7 +32,7 @@ Blur and brightness stay in the code. Their copy lists are empty, so they add no
 ## Setup
 
 - Data: 100 MIDAS dermoscopy images to train, 50 to validate, fixed seed. Both are excluded from kNN eval. Each epoch reports training and validation loss.
-- Trainable: LoRA on the attention projections of the last block; the base encoder stays frozen
+- Trainable: LoRA on the attention projections of the last block; the base encoder stays frozen. Each step forwards 8 images and every view of those images. The learning rate cosine-decays from its initial value to 1% of that value across the planned epochs.
 - Output: a small adapter, loaded as an additional encoder option (`α = 0` before, `α = 1` after)
 
 ## Evaluation

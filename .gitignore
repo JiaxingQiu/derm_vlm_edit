@@ -23,7 +23,9 @@ tokens.py
 results/
 hf_cache/
 cache/
+cache*/
 .cache/
+.cache*/
 viz/out/
 ckpts/
 wandb/

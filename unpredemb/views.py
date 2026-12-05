@@ -18,48 +18,35 @@ __all__ = ["ViewConfig", "make_views", "n_views", "preview"]
 
 @dataclass(frozen=True)
 class ViewConfig:
-    """Which alterations to build, and how many copies of each.
+    """Composed view sampling. Each view is built by a sequence of independent
+    random choices: temperature → crop → hair → markers.
 
-    An empty tuple, or a count of 0, keeps the transform in the code and
-    adds no views.
+    ``n`` is how many composed views to draw per image. The original is always
+    view 0, so training sees ``n + 1`` images total. Cropping is hierarchical:
+    the full frame is kept with probability ``1 - crop_prob``, and otherwise
+    one window is drawn uniformly.
     """
 
-    temperature: bool = True
-    blur: bool = True
-    brightness: bool = True
-    crops: bool = True
-    temperature_deltas: tuple = (-0.70, -0.50, -0.30, -0.10, 0.10, 0.30, 0.50, 0.70)
-    blur_radii: tuple = ()
-    brightness_factors: tuple = ()
-    n_hair: int = 4
-    n_markers: int = 2
+    n: int = 25
+    temperature_deltas: tuple = (-0.50, -0.30, -0.10, 0.10, 0.30, 0.50)
+    crop: bool = True
+    crop_prob: float = 0.7
+    hair_prob: float = 0.4
+    marker_prob: float = 0.3
 
 
 def n_views(config: ViewConfig | None = None) -> int:
-    """Original plus every altered copy. Training forwards this many at once."""
-    config = config or ViewConfig()
-    count = 1
-    if config.temperature:
-        count += len(config.temperature_deltas)
-    if config.blur:
-        count += len(config.blur_radii)
-    if config.brightness:
-        count += len(config.brightness_factors)
-    if config.crops:
-        count += _n_crops()
-    return count + config.n_hair + config.n_markers
+    """Original plus composed views. Training forwards this many at once."""
+    return 1 + (config or ViewConfig()).n
 
 
 def make_views(image: Image.Image, config: ViewConfig | None = None) -> list[Image.Image]:
-    """Altered RGB copies of ``image``. The original is not included."""
+    """``config.n`` composed views. The original is not included."""
     return [view for _, view in _panels(image, config)[1:]]
 
 
 def preview(image: Image.Image, config: ViewConfig | None = None, *, title: str = "", columns: int = 7):
-    """Show the original and every view in one figure.
-
-    A new view added in ``_panels`` shows up here with no extra plotting code.
-    """
+    """Show the original and every composed view in one figure."""
     import math
 
     import matplotlib.pyplot as plt
@@ -71,7 +58,7 @@ def preview(image: Image.Image, config: ViewConfig | None = None, *, title: str 
     flat = axes.ravel()
     for ax, (label, view) in zip(flat, panels):
         ax.imshow(view)
-        ax.set_title(label, fontsize=8)
+        ax.set_title(label, fontsize=7)
         ax.axis("off")
     for ax in flat[len(panels):]:
         ax.axis("off")
@@ -83,30 +70,36 @@ def preview(image: Image.Image, config: ViewConfig | None = None, *, title: str 
 
 
 def _panels(image: Image.Image, config: ViewConfig | None) -> list[tuple[str, Image.Image]]:
-    """Original first, then each altered copy with the label ``preview`` prints."""
+    """Original first, then each composed view with a short label."""
     config = config or ViewConfig()
     image = load_rgb(image)
     panels = [("original", image)]
-    if config.temperature:
-        panels.extend(
-            (f"temp {delta:+.2f}", _temperature(image, delta))
-            for delta in config.temperature_deltas
-        )
-    if config.blur:
-        panels.extend((f"blur {radius:g}", _blur(image, radius)) for radius in config.blur_radii)
-    if config.brightness:
-        panels.extend(
-            (f"bright {factor:g}", _brightness(image, factor))
-            for factor in config.brightness_factors
-        )
-    if config.crops:
-        panels.extend((f"crop {i}", crop) for i, crop in enumerate(_crops(image), start=1))
-    few = max(config.n_hair // 2, 0)
-    panels.extend(
-        (f"hair {'few' if i < few else 'many'} {i % max(few, 1) + 1}", _hair(image, i))
-        for i in range(config.n_hair)
-    )
-    panels.extend((f"marker {i}", _markers(image, i - 1)) for i in range(1, config.n_markers + 1))
+    windows = _crops(image) if config.crop else []
+    for i in range(config.n):
+        rng = np.random.default_rng(_seed(image, i, 0))
+        parts: list[str] = []
+
+        delta = float(rng.choice(config.temperature_deltas))
+        parts.append(f"t{delta:+.1f}")
+
+        if windows and rng.random() < config.crop_prob:
+            idx = int(rng.integers(0, len(windows)))
+            view = _temperature(windows[idx], delta)
+            parts.append(f"c{idx + 1}")
+        else:
+            view = _temperature(image, delta)
+
+        if rng.random() < config.hair_prob:
+            variant = int(rng.integers(0, 4))
+            view = _hair(view, variant)
+            parts.append("h" + ("+" if variant >= 2 else ""))
+
+        if rng.random() < config.marker_prob:
+            variant = int(rng.integers(0, 2))
+            view = _markers(view, variant)
+            parts.append("m")
+
+        panels.append((" ".join(parts), view))
     return panels
 
 
@@ -151,17 +144,23 @@ def _crops(image: Image.Image) -> list[Image.Image]:
 
 
 def _hair(image: Image.Image, variant: int) -> Image.Image:
-    """Thin dark strands. The first half of the copies are light; the rest are dense."""
+    """Thin dark strands around one main direction.
+
+    Strands stay close to that direction, with a slight bend. A few run
+    another way. Dense copies draw many more strands, not a wider fan.
+    """
     width, height = image.size
     rng = np.random.default_rng(_seed(image, variant, 1))
     overlay = Image.new("RGBA", image.size, (0, 0, 0, 0))
     draw = ImageDraw.Draw(overlay)
-    if variant < 2:
-        for _ in range(12):
-            _strand(draw, rng, width, height, long=True)
-    else:
-        angle = (0.35 if variant == 2 else 1.15) + rng.uniform(-0.12, 0.12)
-        _even(draw, rng, width, height, count=22, angle=angle)
+    main = float(rng.uniform(0, np.pi))
+    count = 12 if variant < 2 else 70
+    for _ in range(count):
+        if rng.random() < 0.06:
+            angle = main + float(rng.uniform(-1.1, 1.1))
+        else:
+            angle = main + float(rng.normal(0, 0.16))
+        _strand(draw, rng, width, height, angle)
     return _composite(image, overlay)
 
 
@@ -185,13 +184,12 @@ def _markers(image: Image.Image, variant: int) -> Image.Image:
     return _composite(image, overlay)
 
 
-def _strand(draw: ImageDraw.ImageDraw, rng: np.random.Generator, width: int, height: int, *, long: bool) -> None:
+def _strand(draw: ImageDraw.ImageDraw, rng: np.random.Generator, width: int, height: int, angle: float) -> None:
     span = max(width, height)
-    length = rng.uniform(0.45, 0.95) * span if long else rng.uniform(0.18, 0.4) * span
-    start = (rng.uniform(0, width), rng.uniform(0, height))
-    angle = rng.uniform(0, 2 * np.pi)
+    length = rng.uniform(0.4, 1.05) * span
+    start = (rng.uniform(-0.1, 1.1) * width, rng.uniform(-0.1, 1.1) * height)
     end = (start[0] + length * np.cos(angle), start[1] + length * np.sin(angle))
-    bend = rng.uniform(-0.12, 0.12) * length
+    bend = rng.uniform(-0.06, 0.06) * length
     mid = (
         (start[0] + end[0]) / 2 + bend * np.sin(angle),
         (start[1] + end[1]) / 2 - bend * np.cos(angle),
@@ -203,39 +201,6 @@ def _strand(draw: ImageDraw.ImageDraw, rng: np.random.Generator, width: int, hei
         int(rng.integers(170, 230)),
     )
     draw.line(_bezier(start, mid, end), fill=color, width=1)
-
-
-def _even(draw: ImageDraw.ImageDraw, rng: np.random.Generator, width: int, height: int, count: int, angle: float) -> None:
-    """Parallel strands spaced evenly across the frame."""
-    normal_x, normal_y = -np.sin(angle), np.cos(angle)
-    corners = ((0, 0), (width, 0), (0, height), (width, height))
-    projections = [x * normal_x + y * normal_y for x, y in corners]
-    low, high = min(projections), max(projections)
-    span = max(width, height) * 1.4
-    gap = (high - low) / count
-    center_x, center_y = width / 2, height / 2
-    center = center_x * normal_x + center_y * normal_y
-    for step in range(count):
-        offset = low + (step + 0.5) * gap + rng.uniform(-0.15, 0.15) * gap
-        shift = offset - center
-        point_x = center_x + shift * normal_x
-        point_y = center_y + shift * normal_y
-        this = angle + rng.uniform(-0.05, 0.05)
-        half = span / 2
-        start = (point_x - half * np.cos(this), point_y - half * np.sin(this))
-        end = (point_x + half * np.cos(this), point_y + half * np.sin(this))
-        bend = rng.uniform(-0.03, 0.03) * span
-        mid = (
-            (start[0] + end[0]) / 2 + bend * np.sin(this),
-            (start[1] + end[1]) / 2 - bend * np.cos(this),
-        )
-        color = (
-            int(rng.integers(20, 50)),
-            int(rng.integers(14, 34)),
-            int(rng.integers(10, 24)),
-            int(rng.integers(160, 220)),
-        )
-        draw.line(_bezier(start, mid, end), fill=color, width=1)
 
 
 def _scribble(draw: ImageDraw.ImageDraw, rng: np.random.Generator, x: float, y: float) -> None:

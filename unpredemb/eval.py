@@ -47,7 +47,7 @@ def evaluate(
     seed: int = 42,
     n_train: int = N_TRAIN,
     n_val: int = N_VAL,
-    batch_size: int = 8,
+    batch_size: int = 50,
     ks: tuple[int, ...] = _KS,
     device: str | None = None,
     out: Path | None = None,
@@ -197,7 +197,7 @@ def _parse():
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--n-train", type=int, default=N_TRAIN)
     parser.add_argument("--n-val", type=int, default=N_VAL)
-    parser.add_argument("--batch-size", type=int, default=8)
+    parser.add_argument("--batch-size", type=int, default=50)
     parser.add_argument("--ks", default="5,10,20")
     parser.add_argument("--device", default=None)
     parser.add_argument("--out", type=Path, default=None)

@@ -61,9 +61,46 @@ def _lookup(registry: dict, name: str, kind: str):
     return registry[key]
 
 
+_UNPREDEMB_BASES = ("dinov2", "panderm", "biomedclip")
+_UNPREDEMB_OBJECTIVES = ("jepa", "dino", "byol")
+
+
+def _unpredemb_names() -> list[str]:
+    return [
+        f"unpredemb-{base}-{objective}"
+        for base in _UNPREDEMB_BASES
+        for objective in _UNPREDEMB_OBJECTIVES
+    ]
+
+
+def _unpredemb_spec(name: str):
+    """``unpredemb-dinov2-byol`` -> base and objective. None when it is not one."""
+    key = name.lower().strip()
+    if not key.startswith("unpredemb-"):
+        return None
+    body = key[len("unpredemb-"):]
+    for objective in _UNPREDEMB_OBJECTIVES:
+        suffix = f"-{objective}"
+        if body.endswith(suffix):
+            base = body[: -len(suffix)]
+            if base in _UNPREDEMB_BASES:
+                return {"base": base, "objective": objective}
+    raise ValueError(
+        f"Unknown image encoder {name!r}. Available: {sorted(_IMAGE) + _unpredemb_names()}"
+    )
+
+
 def get_image_encoder(name: str, device="cpu", **kwargs) -> ImageEncoder:
     """Create an image encoder by short name. Unknown kwargs are ignored."""
-    cls, defaults = _lookup(_IMAGE, name, "image")
+    spec = _unpredemb_spec(name)
+    if spec is not None:
+        from unpredemb.encoder import UnpredEmbEncoder
+        return _construct(UnpredEmbEncoder, spec, device, kwargs)
+    try:
+        cls, defaults = _lookup(_IMAGE, name, "image")
+    except ValueError:
+        known = sorted(_IMAGE) + _unpredemb_names()
+        raise ValueError(f"Unknown image encoder {name!r}. Available: {known}") from None
     return _construct(cls, defaults, device, kwargs)
 
 

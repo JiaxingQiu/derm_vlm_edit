@@ -53,6 +53,7 @@ def embed(df, encoder: str, *, batch_size: int = 8, device: str | None = None) -
 
 
 ENCODERS = ("panderm", "biomedclip", "dinov2")
+# A trained UnpredEmb adapter is an extra name, for example "unpredemb-dinov2-byol".
 
 
 def load(df, encoder: str):

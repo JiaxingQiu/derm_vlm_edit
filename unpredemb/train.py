@@ -16,20 +16,21 @@ from pathlib import Path
 
 import numpy as np
 import torch
-from PIL import Image
 
 _REPO = Path(__file__).resolve().parents[1]
 if str(_REPO) not in sys.path:
     sys.path.insert(0, str(_REPO))
 
 from reasonedit.encoders import get_image_encoder
+from reasonedit.encoders.images import load_rgb
 
 from unpredemb.encoder import checkpoint_file, embed, vision_module
 from unpredemb.lora import adapter_parameters, attach, save, set_target_mode, update_target
 from unpredemb.objectives import canonical_objective, get_objective
 from unpredemb.views import ViewConfig, make_views
 
-DEFAULT_DATA = _REPO / "reasonedit" / "auto_scaler" / "data_dscope"
+N_TRAIN = 100
+N_VAL = 50
 
 
 @dataclass
@@ -44,18 +45,30 @@ class TrainConfig:
     chunk: int = 8
     pool: str = "cls"
     device: str = "cpu"
-    data_dir: Path = DEFAULT_DATA
+    n_train: int = N_TRAIN
+    n_val: int = N_VAL
     checkpoint: Path | None = None
+    overwrite: bool = False
     views: ViewConfig = ViewConfig()
 
 
-def training_ids(data_dir: Path = DEFAULT_DATA) -> set[str]:
-    """Stems of the images used to fit the adapter, for exclusion at eval."""
-    ids = set()
-    for path in _image_paths(data_dir):
-        ids.add(path.stem)
-        ids.add(f"{path.stem}_dscope")
-    return ids
+def split_paths(n_train: int = N_TRAIN, n_val: int = N_VAL, seed: int = 42) -> tuple[list[Path], list[Path]]:
+    """Fixed draw from the MIDAS dermoscopy images. The rest are for kNN eval."""
+    frame = _dscope()
+    need = int(n_train) + int(n_val)
+    if need > len(frame):
+        raise ValueError(f"Asked for {need} images, but only {len(frame)} dermoscopy images are on disk")
+    pick = np.random.default_rng(seed).choice(len(frame), size=need, replace=False)
+    chosen = frame.iloc[pick]
+    train = [Path(path) for path in chosen["path"].iloc[: int(n_train)]]
+    val = [Path(path) for path in chosen["path"].iloc[int(n_train):]]
+    return train, val
+
+
+def training_ids(n_train: int = N_TRAIN, n_val: int = N_VAL, seed: int = 42) -> set[str]:
+    """Case ids used to train or validate. Both are excluded from kNN eval."""
+    train, val = split_paths(n_train, n_val, seed)
+    return {path.stem for path in (*train, *val)}
 
 
 def train(config: TrainConfig) -> Path:
@@ -63,7 +76,11 @@ def train(config: TrainConfig) -> Path:
     config.encoder = config.encoder.lower().strip()
     objective_name = canonical_objective(config.objective)
     device = _device(config.device)
-    paths = _image_paths(config.data_dir)
+    destination = Path(config.checkpoint) if config.checkpoint else checkpoint_file(config.encoder, objective_name)
+    if destination.is_file() and not config.overwrite:
+        print(f"[unpredemb] using cached adapter {destination}")
+        return destination
+    train_paths, val_paths = split_paths(config.n_train, config.n_val, config.seed)
     encoder = get_image_encoder(config.encoder, device=device, pool=config.pool)
     encoder._load()
     _freeze(encoder._model)
@@ -72,22 +89,49 @@ def train(config: TrainConfig) -> Path:
     parameters = adapter_parameters(adapters)
     parameters += [param for param in objective.parameters() if param.requires_grad]
     optimizer = torch.optim.AdamW(parameters, lr=config.lr, weight_decay=0.01)
-    destination = Path(config.checkpoint) if config.checkpoint else checkpoint_file(config.encoder, objective_name)
 
     print(
         f"[unpredemb] {config.encoder} {objective_name}  "
-        f"images={len(paths)} rank={config.rank} device={device}"
+        f"train={len(train_paths)} val={len(val_paths)} rank={config.rank} device={device}"
     )
+    history = {"epoch": [], "train": [], "val": []}
     for epoch in range(config.epochs):
-        order = list(paths)
+        train_loss = _mean_loss(
+            encoder, adapters, objective, train_paths, config,
+            optimizer=optimizer, ema_decay=config.ema_decay, epoch=epoch,
+        )
+        val_loss = _mean_loss(
+            encoder, adapters, objective, val_paths, config,
+            optimizer=None, ema_decay=config.ema_decay, epoch=epoch,
+        )
+        history["epoch"].append(epoch + 1)
+        history["train"].append(train_loss)
+        history["val"].append(val_loss)
+        _print_history(history)
+        _save_history(destination, history)
+
+    save(destination, adapters, base=config.encoder, objective=objective_name, rank=config.rank)
+    print(f"[unpredemb] saved {destination}")
+    return destination
+
+
+def _mean_loss(encoder, adapters, objective, paths, config, *, optimizer, ema_decay, epoch) -> float:
+    """View-agreement loss. ``optimizer`` set means a training pass with an EMA update."""
+    updating = optimizer is not None
+    objective.train(updating)
+    order = list(paths)
+    if updating:
         random.shuffle(order)
-        total = 0.0
-        for step, path in enumerate(order, start=1):
-            image = Image.open(path).convert("RGB")
-            views = [image, *make_views(image, config.views)]
-            if len(views) < 2:
-                image.close()
-                raise RuntimeError("Training needs the original image and at least one altered view")
+    if not order:
+        return float("nan")
+    total = 0.0
+    for step, path in enumerate(order, start=1):
+        image = load_rgb(path)
+        views = [image, *make_views(image, config.views)]
+        if len(views) < 2:
+            image.close()
+            raise RuntimeError("Each image needs at least one altered view")
+        if updating:
             optimizer.zero_grad(set_to_none=True)
             with torch.enable_grad():
                 online = embed(encoder, views, chunk=config.chunk)
@@ -100,36 +144,50 @@ def train(config: TrainConfig) -> Path:
             loss = objective(online, target)
             loss.backward()
             optimizer.step()
-            update_target(adapters, config.ema_decay)
-            objective.update_target(config.ema_decay)
-            total += float(loss.detach())
-            image.close()
-            for view in views[1:]:
-                view.close()
-            if epoch == 0 and step == 1:
-                print(f"[unpredemb] {len(views)} views per image")
-            print(f"[unpredemb] epoch {epoch + 1} {step}/{len(order)} loss {float(loss.detach()):.4f}", flush=True)
-        print(f"[unpredemb] epoch {epoch + 1} mean loss {total / len(order):.4f}", flush=True)
+            update_target(adapters, ema_decay)
+            objective.update_target(ema_decay)
+        else:
+            set_target_mode(adapters, False)
+            try:
+                with torch.no_grad():
+                    online = embed(encoder, views, chunk=config.chunk)
+                    set_target_mode(adapters, True)
+                    target = embed(encoder, views, chunk=config.chunk)
+                    loss = objective(online, target)
+            finally:
+                set_target_mode(adapters, False)
+        total += float(loss.detach())
+        image.close()
+        for view in views[1:]:
+            view.close()
+        if updating and epoch == 0 and step == 1:
+            print(f"[unpredemb] {len(views)} views per image", flush=True)
+    return total / len(order)
 
-    save(destination, adapters, base=config.encoder, objective=objective_name, rank=config.rank)
-    print(f"[unpredemb] saved {destination}")
-    return destination
+
+def _print_history(history: dict) -> None:
+    print(f"{'epoch':>5}  {'train':>8}  {'val':>8}", flush=True)
+    for epoch, train_loss, val_loss in zip(history["epoch"], history["train"], history["val"]):
+        print(f"{epoch:5d}  {train_loss:8.4f}  {val_loss:8.4f}", flush=True)
 
 
-def _image_paths(data_dir: Path) -> list[Path]:
-    data_dir = Path(data_dir)
-    metadata = data_dir / "metadata.json"
-    if metadata.is_file():
-        rows = json.loads(metadata.read_text())
-        paths = [data_dir / row["filename"] for row in rows]
-    else:
-        paths = sorted(data_dir.glob("*.jpg"))
-    missing = [path for path in paths if not path.is_file()]
+def _save_history(checkpoint: Path, history: dict) -> None:
+    path = checkpoint.with_name(checkpoint.stem + "_history.json")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(history, indent=2))
+
+
+def _dscope():
+    viz = _REPO / "viz"
+    if str(viz) not in sys.path:
+        sys.path.insert(0, str(viz))
+    from utils.cases import cases
+
+    frame = cases("dscope")
+    missing = [path for path in frame["path"] if not Path(path).is_file()]
     if missing:
-        raise FileNotFoundError(f"{len(missing)} training images are missing, first: {missing[0]}")
-    if not paths:
-        raise FileNotFoundError(f"No training images in {data_dir}")
-    return paths
+        raise FileNotFoundError(f"{len(missing)} dermoscopy images are missing, first: {missing[0]}")
+    return frame
 
 
 def _freeze(module) -> None:
@@ -166,8 +224,10 @@ def _parse() -> TrainConfig:
     parser.add_argument("--chunk", type=int, default=8)
     parser.add_argument("--pool", default="cls", choices=["cls", "mean"])
     parser.add_argument("--device", default=None)
-    parser.add_argument("--data-dir", type=Path, default=DEFAULT_DATA)
+    parser.add_argument("--n-train", type=int, default=N_TRAIN)
+    parser.add_argument("--n-val", type=int, default=N_VAL)
     parser.add_argument("--checkpoint", type=Path, default=None)
+    parser.add_argument("--overwrite", action="store_true")
     parser.add_argument("--no-temperature", action="store_true")
     parser.add_argument("--no-blur", action="store_true")
     parser.add_argument("--no-brightness", action="store_true")
@@ -190,8 +250,10 @@ def _parse() -> TrainConfig:
         chunk=args.chunk,
         pool=args.pool,
         device=_device(args.device),
-        data_dir=args.data_dir,
+        n_train=args.n_train,
+        n_val=args.n_val,
         checkpoint=args.checkpoint,
+        overwrite=args.overwrite,
         views=views,
     )
 

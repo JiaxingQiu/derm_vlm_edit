@@ -11,6 +11,7 @@ from __future__ import annotations
 import inspect
 
 from .base import ImageEncoder
+from .images import ENCODE_SHORT_EDGE, downsize_pil, load_rgb
 from .biomedclip import BiomedCLIPEncoder
 from .dinov2 import DINOv2Encoder
 from .panderm import PanDermEncoder
@@ -118,6 +119,9 @@ def encoder_tag(name: str, kind: str = "image", **kwargs) -> str:
 
 
 __all__ = [
+    "ENCODE_SHORT_EDGE",
+    "downsize_pil",
+    "load_rgb",
     "ImageEncoder",
     "DINOv2Encoder",
     "BiomedCLIPEncoder",

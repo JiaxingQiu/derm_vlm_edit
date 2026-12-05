@@ -11,6 +11,10 @@ from dataclasses import dataclass
 import numpy as np
 from PIL import Image, ImageEnhance, ImageFilter
 
+from reasonedit.encoders.images import load_rgb
+
+__all__ = ["ViewConfig", "make_views"]
+
 
 @dataclass(frozen=True)
 class ViewConfig:
@@ -32,7 +36,7 @@ def make_views(image: Image.Image, config: ViewConfig | None = None) -> list[Ima
     each resized back to the original size.
     """
     config = config or ViewConfig()
-    image = image.convert("RGB")
+    image = load_rgb(image)
     views: list[Image.Image] = []
     if config.temperature:
         views.extend(_temperature(image, delta) for delta in config.temperature_deltas)

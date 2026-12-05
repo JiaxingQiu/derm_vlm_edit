@@ -11,13 +11,18 @@ import base64
 import html
 import io
 import json
+import sys
 
 import numpy as np
 import plotly.graph_objects as go
-from PIL import Image
 from plotly.colors import qualitative
 
-from .paths import CACHE, OUT
+from .paths import CACHE, OUT, REPO
+
+if str(REPO) not in sys.path:
+    sys.path.insert(0, str(REPO))
+
+from reasonedit.encoders.images import load_rgb
 
 COLUMNS = {
     "y16": "diagnosis (y16)",
@@ -149,7 +154,7 @@ def _segments(xy, idx):
 def _thumbs(df, size=144):
     mode = str(df["image_mode"].iloc[0])
     ids = df["case_id"].astype(str).tolist()
-    path = CACHE / f"thumbs_{mode}.npz"
+    path = CACHE / f"thumbs_{mode}_s256.npz"
     if path.exists():
         blob = np.load(path, allow_pickle=True)
         saved = [str(case_id) for case_id in blob["case_id"]]
@@ -158,7 +163,7 @@ def _thumbs(df, size=144):
             return [bytes(blob["jpeg"][position[case_id]]) for case_id in ids]
     jpegs = []
     for image_path in df["path"]:
-        image = Image.open(image_path).convert("RGB")
+        image = load_rgb(image_path)
         image.thumbnail((size, size))
         buffer = io.BytesIO()
         image.save(buffer, format="JPEG", quality=70)

@@ -20,6 +20,7 @@ if str(_REPO) not in sys.path:
     sys.path.insert(0, str(_REPO))
 
 from reasonedit.encoders.base import ImageEncoder
+from reasonedit.encoders.images import load_rgb
 from reasonedit.encoders.biomedclip import BiomedCLIPEncoder
 from reasonedit.encoders.dinov2 import DINOv2Encoder
 from reasonedit.encoders.panderm import PanDermEncoder
@@ -123,7 +124,7 @@ def embed(encoder: ImageEncoder, images: list[Image.Image], *, chunk: int = 8) -
     Used by training. Inference goes through ``UnpredEmbEncoder.encode``.
     """
     encoder._load()
-    images = [image.convert("RGB") if image.mode != "RGB" else image for image in images]
+    images = [load_rgb(image) for image in images]
     if not images:
         raise ValueError("no images to embed")
     step = max(int(chunk), 1)

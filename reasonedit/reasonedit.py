@@ -27,6 +27,7 @@ from PIL import Image
 from typing import List, Dict, Tuple, Optional
 from scipy.stats import t as t_dist
 
+from .encoders.images import load_rgb
 from .utils import brackets_to_periods, parent_module, Augmenter, ImagePatchifier
 
 
@@ -318,7 +319,7 @@ class ReasonEdit(nn.Module):
         Returns: [B, img_dim + text_dim] float32 tensor.
         """
         images = [images] if not isinstance(images, list) else images
-        images = [Image.open(im).convert("RGB") if isinstance(im, str) else im for im in images]
+        images = [load_rgb(im) for im in images]
         img_emb = self._get_image_encoder().encode(images)
         lang_emb = self._get_text_encoder().encode(texts) * self.lang_scaler
         return torch.cat([img_emb.to(self.device), lang_emb.to(self.device)], dim=-1)

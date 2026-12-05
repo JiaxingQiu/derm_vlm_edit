@@ -25,7 +25,10 @@ HERE = Path(__file__).resolve().parent
 VIZ = HERE.parent
 REPO = VIZ.parent
 sys.path.insert(0, str(VIZ))
+if str(REPO) not in sys.path:
+    sys.path.insert(0, str(REPO))
 
+from reasonedit.encoders.images import load_rgb  # noqa: E402
 from utils.cases import MODES, cases  # noqa: E402
 from utils.embed import ENCODERS, load  # noqa: E402
 from utils.geom import LAYOUTS, knn, project, purity  # noqa: E402
@@ -258,10 +261,9 @@ def _caption(row) -> str:
 
 
 def _fullimg(i: int) -> bytes:
-    """Return a larger JPEG for the editor canvas (512px)."""
+    """JPEG of the same short-edge resize the encoder receives."""
     path = str(_view["df"].iloc[i]["path"])
-    image = Image.open(path).convert("RGB")
-    image.thumbnail((512, 512))
+    image = load_rgb(path)
     buffer = io.BytesIO()
     image.save(buffer, format="JPEG", quality=85)
     image.close()
@@ -290,7 +292,7 @@ def reembed(jpeg_bytes: bytes) -> dict:
     if encoded is None or xy is None or encoder_name is None or df is None:
         return {"error": "Run a view first."}
 
-    pil = Image.open(io.BytesIO(jpeg_bytes)).convert("RGB")
+    pil = load_rgb(Image.open(io.BytesIO(jpeg_bytes)))
     model = _get_encoder(encoder_name)
     import torch
     with torch.no_grad():
@@ -344,7 +346,7 @@ def _jpeg(i: int) -> bytes:
     path = str(_view["df"].iloc[i]["path"])
     cached = _thumbs.get(path)
     if cached is None:
-        image = Image.open(path).convert("RGB")
+        image = load_rgb(path)
         image.thumbnail((256, 256))
         buffer = io.BytesIO()
         image.save(buffer, format="JPEG", quality=75)

@@ -115,8 +115,9 @@ class DINO(Objective):
         with torch.no_grad():
             teacher_logits = self.teacher(_unit(target))
             teacher_prob = ((teacher_logits - self.center) / self.teacher_temp).softmax(dim=-1)
-            batch_center = teacher_logits.mean(dim=0)
-            self.center.mul_(self.center_momentum).add_(batch_center, alpha=1 - self.center_momentum)
+            if self.training:
+                batch_center = teacher_logits.mean(dim=0)
+                self.center.mul_(self.center_momentum).add_(batch_center, alpha=1 - self.center_momentum)
         # student view i against teacher view j, i != j
         paired = -(teacher_prob.unsqueeze(0) * log_prob.unsqueeze(1)).sum(dim=-1)
         mask = ~torch.eye(paired.shape[0], dtype=torch.bool, device=paired.device)

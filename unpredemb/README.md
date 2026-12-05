@@ -29,13 +29,13 @@ Later add-ons (possibly generated): synthetic hair, microscope artifacts, purple
 
 ## Setup
 
-- Data: ~50 MIDAS dermoscopy images
+- Data: 100 MIDAS dermoscopy images to train, 50 to validate, fixed seed. Both are excluded from kNN eval. Each epoch reports training and validation loss.
 - Trainable: LoRA on the attention projections of the last block; the base encoder stays frozen
 - Output: a small adapter, loaded as an additional encoder option (`α = 0` before, `α = 1` after)
 
 ## Evaluation
 
-kNN diagnosis consistency, before and after, on the same images. For each query, the fraction of its L2 nearest neighbors that share its diagnosis, at k = 5, 10, 20, macro-averaged over diagnoses. Training images are excluded. Default is all remaining images; a fixed-seed subsample is optional.
+kNN diagnosis consistency, before and after, on the same images. For each query, the fraction of its L2 nearest neighbors that share its diagnosis, at k = 5, 10, 20, macro-averaged over diagnoses. Training and validation images are excluded. Default is all remaining images; a fixed-seed subsample is optional.
 
 ## Code
 

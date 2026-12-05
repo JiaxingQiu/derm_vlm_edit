@@ -29,8 +29,8 @@ def embed(df, encoder: str, *, batch_size: int = 8, device: str | None = None) -
         return cached
 
     import torch
-    from PIL import Image
     from reasonedit.encoders import get_image_encoder
+    from reasonedit.encoders.images import load_rgb
 
     device = device or ("cuda" if torch.cuda.is_available() else "cpu")
     if str(device).startswith("cpu"):
@@ -40,7 +40,7 @@ def embed(df, encoder: str, *, batch_size: int = 8, device: str | None = None) -
     paths = df["path"].tolist()
     step = max(int(batch_size), 1)
     for start in range(0, len(paths), step):
-        images = [Image.open(path).convert("RGB") for path in paths[start:start + step]]
+        images = [load_rgb(path) for path in paths[start:start + step]]
         rows.append(model.encode(images).detach().cpu().numpy().astype(np.float32))
         for image in images:
             image.close()

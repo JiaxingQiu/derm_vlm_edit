@@ -16,6 +16,8 @@ from typing import List, Tuple
 
 from PIL import Image
 
+from ..encoders.images import load_rgb
+
 DATA_DIR = Path(__file__).resolve().parent / "data"
 METADATA_FILE = DATA_DIR / "metadata.json"
 CACHE_DIR = DATA_DIR / "_cache"
@@ -34,7 +36,7 @@ def load_pairs(metadata_path, image_dir) -> Tuple[List[Image.Image], List[str]]:
         path = root / entry["filename"]
         text = entry.get("caption", entry.get("question", ""))
         if path.exists() and text:
-            images.append(Image.open(path).convert("RGB"))
+            images.append(load_rgb(path))
             texts.append(text)
     return images, texts
 

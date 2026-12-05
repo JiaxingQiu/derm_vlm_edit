@@ -1,7 +1,7 @@
 """kNN diagnosis consistency before and after the adapter.
 
 ``alpha = 0`` is the original encoder. ``alpha = 1`` is the tuned one.
-The same images are scored both times. Training images are left out.
+The same images are scored both times. Training and validation images are left out.
 Default is every remaining dermoscopy image; ``--subsample N`` draws a
 fixed-seed, diagnosis-stratified subset.
 
@@ -18,7 +18,6 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from PIL import Image
 
 _REPO = Path(__file__).resolve().parents[1]
 if str(_REPO) not in sys.path:
@@ -29,9 +28,11 @@ if str(_VIZ) not in sys.path:
 
 from utils.cases import cases
 
+from reasonedit.encoders.images import load_rgb
+
 from unpredemb.encoder import UnpredEmbEncoder, checkpoint_file
 from unpredemb.objectives import canonical_objective
-from unpredemb.train import _device, training_ids
+from unpredemb.train import N_TRAIN, N_VAL, _device, training_ids
 
 RESULTS = Path(__file__).resolve().parent / "results"
 _KS = (5, 10, 20)
@@ -44,6 +45,8 @@ def evaluate(
     checkpoint: Path | None = None,
     subsample: int = 0,
     seed: int = 42,
+    n_train: int = N_TRAIN,
+    n_val: int = N_VAL,
     batch_size: int = 8,
     ks: tuple[int, ...] = _KS,
     device: str | None = None,
@@ -52,7 +55,7 @@ def evaluate(
     objective = canonical_objective(objective)
     device = _device(device)
     path = Path(checkpoint) if checkpoint else checkpoint_file(encoder, objective)
-    frame = _queries(subsample=subsample, seed=seed)
+    frame = _queries(subsample=subsample, seed=seed, n_train=n_train, n_val=n_val)
     labels = frame["y16"].astype(str).to_numpy()
     model = UnpredEmbEncoder(
         base=encoder,
@@ -120,9 +123,9 @@ def diagnosis_consistency(
     return scores
 
 
-def _queries(subsample: int, seed: int):
+def _queries(subsample: int, seed: int, n_train: int, n_val: int):
     frame = cases("dscope")
-    held_out = training_ids()
+    held_out = training_ids(n_train, n_val, seed)
     stems = frame["case_id"].astype(str)
     paths = frame["path"].map(lambda path: Path(path).stem)
     frame = frame.loc[~stems.isin(held_out) & ~paths.isin(held_out)].copy()
@@ -156,7 +159,7 @@ def _encode(model: UnpredEmbEncoder, paths: list[str], batch_size: int) -> np.nd
     rows = []
     step = max(int(batch_size), 1)
     for start in range(0, len(paths), step):
-        images = [Image.open(path).convert("RGB") for path in paths[start:start + step]]
+        images = [load_rgb(path) for path in paths[start:start + step]]
         rows.append(model.encode(images).detach().cpu().numpy().astype(np.float32))
         for image in images:
             image.close()
@@ -192,6 +195,8 @@ def _parse():
     parser.add_argument("--checkpoint", type=Path, default=None)
     parser.add_argument("--subsample", type=int, default=0, help="0 uses every eval image")
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--n-train", type=int, default=N_TRAIN)
+    parser.add_argument("--n-val", type=int, default=N_VAL)
     parser.add_argument("--batch-size", type=int, default=8)
     parser.add_argument("--ks", default="5,10,20")
     parser.add_argument("--device", default=None)
@@ -204,6 +209,8 @@ def _parse():
         checkpoint=args.checkpoint,
         subsample=args.subsample,
         seed=args.seed,
+        n_train=args.n_train,
+        n_val=args.n_val,
         batch_size=args.batch_size,
         ks=ks,
         device=args.device,

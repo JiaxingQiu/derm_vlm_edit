@@ -30,6 +30,7 @@ viz/out/
 ckpts/
 wandb/
 log/
+docs/
 
 
 ssh

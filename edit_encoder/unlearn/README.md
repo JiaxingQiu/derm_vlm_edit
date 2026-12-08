@@ -1,6 +1,30 @@
 # Unlearn — Demote Unpredictive Information
 
-Unsupervised direction: no diagnosis labels (Y) or reasoning are used.
+Remove spurious (non-diagnostic) information from pretrained embeddings while
+preserving diagnostic signal. **No diagnostic labels (Y) are used by any
+method here** — they are only used at evaluation time (kNN diagnosis
+consistency).
+
+## 1. Embedding Residualization (`residualize/`)
+
+Uses the spurious label matrix from `label_spurious/`
+(`ai_labels/spurious_labels_*.csv`): one row per image, one column per
+spurious attribute (ruler, hair, dermoscope border, …).
+
+**Idea.** Regress the pretrained embedding **z** on the spurious label vector
+**s** and keep the residual as the edited embedding:
+
+    ẑ = W · s          (what the artifacts explain)
+    r = z − ẑ          (what remains — the edited embedding)
+
+The simplest instantiation is OLS (closed-form, no GPU, no training loop),
+but the same interface supports richer regressors — a nonlinear MLP, kernel
+regression, iterative null-space projection (INLP), or LEACE — by swapping
+only the regression step while consuming the same spurious label CSV.
+
+## 2. View-Agreement Adapter (this folder)
+
+Does not use spurious labels — only synthetic augmentations.
 
 Train a LoRA on the last block of a frozen pretrained encoder so that views
 of the same image, differing only in non-pathological perturbations, embed

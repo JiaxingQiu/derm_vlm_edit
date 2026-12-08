@@ -50,28 +50,32 @@ def cases(mode: str) -> pd.DataFrame:
 _AI_LABELS_DIR = REPO / "edit_encoder" / "unlearn" / "label_spurious" / "ai_labels"
 
 
-_SCORE_SUFFIXES = ("_score",)
-
-
 _EXCLUDE_MODELS = ("opus48",)
 
 
+def _binary_columns(table: pd.DataFrame) -> list[str]:
+    """Yes/no label columns. Continuous scores stay out of the color menu."""
+    keep = []
+    for column in table.columns:
+        if column == "case_id" or column.endswith(("_score", "_density")):
+            continue
+        values = set(pd.to_numeric(table[column], errors="coerce").dropna().unique())
+        if values and values <= {-1.0, 0.0, 1.0}:
+            keep.append(column)
+    return keep
+
+
 def _discover_ai_columns() -> dict[str, str]:
-    """Scan AI label CSV headers at import time to register binary columns."""
+    """Scan AI label CSVs at import time to register binary columns."""
     cols: dict[str, str] = {}
     if not _AI_LABELS_DIR.is_dir():
         return cols
     for csv in sorted(_AI_LABELS_DIR.glob("spurious_labels_*.csv")):
-        # Skip excluded models
         stem = csv.stem.removeprefix("spurious_labels_")
         if stem in _EXCLUDE_MODELS:
             continue
-        header = pd.read_csv(csv, nrows=0)
-        for c in header.columns:
-            if c == "case_id" or c.endswith(_SCORE_SUFFIXES):
-                continue
-            if c not in cols:
-                cols[c] = c.replace("_", " ")
+        for column in _binary_columns(pd.read_csv(csv)):
+            cols.setdefault(column, column.replace("_", " "))
     return cols
 
 
@@ -88,9 +92,8 @@ def _join_ai_labels(df: pd.DataFrame) -> pd.DataFrame:
             continue
         labels = pd.read_csv(csv)
         labels["case_id"] = labels["case_id"].astype(str)
-        # Only take binary columns that aren't already in df
         binary_cols = [
-            c for c in labels.columns
+            c for c in _binary_columns(labels)
             if c in AI_LABEL_COLUMNS and c not in df.columns
         ]
         if not binary_cols:

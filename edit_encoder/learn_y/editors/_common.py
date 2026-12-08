@@ -1,0 +1,76 @@
+"""Shared fit/apply for every learn_y editor.
+
+``fit`` calls the existing trainer for that mode. ``apply`` calls the
+existing kNN eval. The mode name is the only difference between editors.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+
+class LearnYEditor:
+    direction = "learn_y"
+
+    def __init__(self, name: str):
+        self.name = name
+
+    def fit(
+        self,
+        *,
+        encoder: str = "panderm",
+        loss: str = "supcon",
+        device: str = "cpu",
+        seed: int = 42,
+        overwrite: bool = False,
+        lr: float | None = None,
+        epochs: int | None = None,
+        patience: int | None = None,
+        batch_size: int | None = None,
+        temperature: float = 0.07,
+        balanced: bool = False,
+        top_k: int | None = None,
+        **_ignored,
+    ) -> Path:
+        from edit_encoder.learn_y.modes import train
+        from edit_encoder.unlearn.train import _device
+
+        return train(
+            self.name,
+            encoder=encoder,
+            loss=loss,
+            device=_device(device),
+            seed=seed,
+            overwrite=overwrite,
+            lr=lr,
+            epochs=epochs,
+            patience=patience,
+            batch_size=batch_size,
+            temperature=temperature,
+            balanced=balanced,
+            top_k=top_k,
+        )
+
+    def apply(
+        self,
+        checkpoint: Path | None = None,
+        *,
+        encoder: str = "panderm",
+        seed: int = 42,
+        batch_size: int = 32,
+        eval_batch: int | None = None,
+        device: str | None = None,
+        top_k: int | None = None,
+        **_ignored,
+    ) -> dict:
+        from edit_encoder.learn_y.eval import evaluate
+
+        return evaluate(
+            encoder,
+            method=self.name,
+            checkpoint=checkpoint,
+            seed=seed,
+            batch_size=eval_batch or 32,
+            device=device,
+            top_k=top_k,
+        )

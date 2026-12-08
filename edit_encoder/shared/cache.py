@@ -1,12 +1,14 @@
-"""One folder per edited encoder: the LoRA adapter and its embeddings.
+"""One folder per edited encoder. The folder name is the id the viz lists.
 
     edit_encoder/.cache/{direction}/{name}/
-        adapter.pt
+        adapter.pt or W.npz
         {mode}_embeddings.npy
         {mode}_case_ids.npy
         meta.json
 
-``name`` is the encoder id the viz shows, for example ``learny-panderm-infonce``.
+``name`` is what the interface dropdown shows, for example
+``learny-panderm-last_block`` or ``residualize-panderm``. The interface reads
+the embedding files. It does not load the weights.
 """
 
 from __future__ import annotations

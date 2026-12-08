@@ -5,24 +5,29 @@ preserving diagnostic signal. **No diagnostic labels (Y) are used by any
 method here** — they are only used at evaluation time (kNN diagnosis
 consistency).
 
-## 1. Embedding Residualization (`residualize/`)
+## Editors (`editors/`)
 
-Uses the spurious label matrix from `label_spurious/`
-(`ai_labels/spurious_labels_*.csv`): one row per image, one column per
-spurious attribute (ruler, hair, dermoscope border, …).
+Each editor is its own folder under `editors/`. None of them trains on
+diagnostic labels. Later editors are new subfolders. `data.py` loads the
+image table and, for label-based editors, the spurious matrix
+`label_spurious/ai_labels/spurious_labels_*.csv`.
 
-**Idea.** Regress the pretrained embedding **z** on the spurious label vector
-**s** and keep the residual as the edited embedding:
+### Embedding residualization (`editors/residualize/`)
 
-    ẑ = W · s          (what the artifacts explain)
-    r = z − ẑ          (what remains — the edited embedding)
+The editor name is `residualize_{method}`:
 
-The simplest instantiation is OLS (closed-form, no GPU, no training loop),
-but the same interface supports richer regressors — a nonlinear MLP, kernel
-regression, iterative null-space projection (INLP), or LEACE — by swapping
-only the regression step while consuming the same spurious label CSV.
+| Name | Removal |
+|---|---|
+| `residualize_ols` | Subtract a linear prediction of **z** from **s** |
+| `residualize_mlp` | Subtract a small network's prediction of **z** from **s** |
+| `residualize_inlp` | Project out embedding directions that predict **s** |
+| `residualize_leace` | Closed-form linear erasure of **s** |
 
-## 2. View-Agreement Adapter (this folder)
+All four read the same spurious-label CSV and keep the residual as the edited embedding.
+
+### View-agreement adapter (`editors/views/`)
+
+The editor name is `views_{objective}`: `views_byol`, `views_dino`, `views_jepa`.
 
 Does not use spurious labels — only synthetic augmentations.
 
@@ -45,11 +50,12 @@ temperature shift → crop → synthetic hair → purple markers.
 
 ## Code
 
-`views.py` builds altered views. `objectives.py` has I-JEPA, DINO, BYOL.
-LoRA is in `edit_encoder/shared/lora.py`. `train.py` fits the adapter.
-`encoder.py` loads it. `eval.py` scores kNN diagnosis consistency.
+`editors/residualize/` is `residualize_ols`, `residualize_mlp`, `residualize_inlp`, and `residualize_leace`.
+`editors/views/` is `views_byol`, `views_dino`, and `views_jepa`.
+`data.py` loads image paths and the spurious-label CSV.
 
-Interactive GPU: `notebooks/run.ipynb` (kernel `dermedit`).
+Interactive GPU: `edit_encoder/notebooks/run_unlearn.ipynb` (kernel `dermedit`).
+Set `EDITOR` to one of those names.
 
 ```bash
 cd derm_vlm_edit
@@ -58,5 +64,6 @@ python -m edit_encoder.unlearn.eval  --encoder dinov2 --objective byol
 python -m edit_encoder.unlearn.run   --encoder panderm --objective byol
 ```
 
-Checkpoint: `edit_encoder/unlearn/ckpts/{encoder}_{objective}.pt`.
-Encoder name for the registry: `unpredemb-{encoder}-{objective}`.
+View-agreement checkpoint: `edit_encoder/unlearn/ckpts/{encoder}_{objective}.pt`.
+Registry name: `unpredemb-{encoder}-{objective}`.
+Residual checkpoint: `edit_encoder/.cache/unlearn/residualize_{method}-{encoder}/eraser.npz`.

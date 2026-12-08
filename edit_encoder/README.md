@@ -14,11 +14,28 @@ retrieval aligns with diagnosis. Measured by **KNN diagnosis consistency**
 | **Learn Reason** | `learn_reason/` | VLM reasoning (no diagnosis labels) | Promote pathological info via reasoning |
 | **Learn Y** | `learn_y/` | Diagnosis labels | Gold ceiling. InfoNCE vs a learnable y16 prototype |
 
-## Shared code
+## Shared pipeline
+
+`notebooks/` has one notebook per direction. Each notebook sets `EDITOR`, then trains and evaluates in separate cells:
+
+```python
+editor = get_editor(EDITOR)
+checkpoint = editor.fit(encoder="panderm", seed=42)
+report = editor.apply(checkpoint=checkpoint, encoder="panderm", seed=42)
+```
+
+`fit` writes the weights. `apply` scores kNN diagnosis consistency. A new editor is a folder with those two methods. Its direction's `data.py` is the only supervision it may read.
+
+| Direction | Notebook | Editors |
+|-----------|----------|---------|
+| Unlearn | `notebooks/run_unlearn.ipynb` | `residualize_{ols,mlp,inlp,leace}`, `views_{byol,dino,jepa}` |
+| Learn Y | `notebooks/run_learn_y.ipynb` | `linear`, `last_block`, `lora8` |
+| Learn Reason | `notebooks/run_learn_reason.ipynb` | none yet |
 
 - `shared/lora.py` — LoRA on last transformer block
 - `shared/eval.py` — KNN diagnosis consistency metric
 - `shared/split.py` — one y16-stratified split: 60% train, 20% val, 20% test
+- `shared/run.py` — fit, apply, then that metric
 
 ---
 

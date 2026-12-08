@@ -29,6 +29,7 @@ from utils.cases import cases
 from reasonedit.encoders import get_image_encoder
 from reasonedit.encoders.images import load_rgb
 
+from edit_encoder.learn_y.data import filter_labels
 from edit_encoder.learn_y.encoder import checkpoint_file, embed, vision_module
 from edit_encoder.learn_y.objectives import make_objective
 from edit_encoder.shared.lora import adapter_parameters, attach, save
@@ -115,22 +116,6 @@ def train(config: TrainConfig) -> Path:
         save(destination, adapters, base=config.encoder, objective=method, rank=config.rank)
     print(f"[learn_y] saved {destination}")
     return destination
-
-
-def filter_labels(frame, top_k: int | None = None):
-    """Keep only known diagnoses, optionally restricted to the *top_k* most
-    prevalent classes (by total count across all splits).
-
-    Returns ``(filtered_frame, kept_labels_sorted)``.
-    """
-    known = frame["y16"].astype(str).str.lower() != "unknown"
-    frame = frame.loc[known].reset_index(drop=True)
-    if top_k is not None:
-        counts = frame["y16"].value_counts()
-        keep = set(counts.index[:top_k])
-        frame = frame.loc[frame["y16"].isin(keep)].reset_index(drop=True)
-    labels = sorted(frame["y16"].astype(str).unique())
-    return frame, labels
 
 
 def _rows(frame, ids: list[str]) -> list[dict]:

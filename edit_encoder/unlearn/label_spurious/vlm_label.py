@@ -132,6 +132,7 @@ def _label_model(name, prompt, frame, model, max_images, overwrite, examples) ->
     for case_id, path in tqdm(pending, desc=f"{name}:{model}"):
         try:
             image = Image.open(path).convert("RGB")
+            image.thumbnail((512, 512))
         except Exception as exc:
             print(f"[SKIP] {case_id}: {exc}")
             continue

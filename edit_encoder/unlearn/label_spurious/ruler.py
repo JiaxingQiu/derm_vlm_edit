@@ -1,6 +1,9 @@
-"""Ruler markings: physical ruler, scale bar, or measurement ticks visible in the image.
+"""Ruler: a separate physical ruler or measuring tape placed beside the lesion.
 
-2-shot: place ``ruler_yes1.jpg``, ``_yes2.jpg``, ``_no1.jpg``, ``_no2.jpg``
+NOT the dermoscope's built-in scale ticks or '3Gen/mm' markings — those are
+part of the device and appear in almost every dermoscopy image.
+
+4-shot: place ``ruler_yes1.jpg``, ``_yes2.jpg``, ``_no1.jpg``, ``_no2.jpg``
 in ``examples/`` to upgrade from 0-shot.
 """
 
@@ -11,11 +14,14 @@ import pandas as pd
 from edit_encoder.unlearn.label_spurious.vlm_label import label_yes_no
 
 PROMPT = (
-    "Are ruler markings or measurement tick marks visible in this dermoscopy image? "
-    "YES means you can see regularly spaced lines or numbers printed on a ruler "
-    "or scale bar, often labeled 'mm' or '3Gen'. "
-    "NO if the image only has the dermoscope border, hair strands, or image edges. "
-    "Skin texture lines and wrinkles are NOT ruler markings."
+    "Is a separate physical ruler or measuring tape visible in this image? "
+    "YES means you can see a white or colored plastic/paper ruler, measuring "
+    "tape, or scale card placed next to the lesion by the clinician. It is a "
+    "distinct object lying on or beside the skin, with printed numbers and ticks. "
+    "NO if the only markings are the dermoscope's built-in scale (small ticks, "
+    "'3Gen', 'mm', or fine grid lines imprinted on the dermoscope lens or housing). "
+    "Those built-in dermoscope markings appear in almost every image and are NOT "
+    "a physical ruler."
 )
 
 

@@ -34,6 +34,8 @@ def train(
     patience: int | None = None,
     batch_size: int | None = None,
     temperature: float = 0.07,
+    balanced: bool = False,
+    top_k: int | None = None,
 ) -> Path:
     mode = mode.lower().strip()
     lora_rank = _parse_lora(mode)
@@ -52,6 +54,8 @@ def train(
             seed=seed,
             overwrite=overwrite,
             device=device,
+            balanced=balanced,
+            top_k=top_k,
         ))
 
     if mode == "last_block":
@@ -68,6 +72,8 @@ def train(
             seed=seed,
             overwrite=overwrite,
             device=device,
+            balanced=balanced,
+            top_k=top_k,
         ))
 
     if lora_rank is not None:
@@ -85,6 +91,8 @@ def train(
             seed=seed,
             overwrite=overwrite,
             device=device,
+            balanced=balanced,
+            top_k=top_k,
         ))
 
     raise ValueError(f"Unknown learn_y mode {mode!r}. Try: linear, last_block, lora8, lora16, ...")

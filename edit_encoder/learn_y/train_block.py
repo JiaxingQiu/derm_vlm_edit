@@ -34,6 +34,7 @@ from edit_encoder.learn_y.train import (
     _print_row,
     _rows,
     _save_history,
+    filter_labels,
 )
 from edit_encoder.shared.lora import _detach_input, _last_blocks
 from edit_encoder.shared.split import describe, get_split
@@ -55,6 +56,8 @@ class BlockConfig:
     batch_size: int = 32
     checkpoint: Path | None = None
     overwrite: bool = False
+    balanced: bool = False
+    top_k: int | None = None
 
 
 def train_block(config: BlockConfig) -> Path:
@@ -71,13 +74,12 @@ def train_block(config: BlockConfig) -> Path:
         return dest
     dest.parent.mkdir(parents=True, exist_ok=True)
 
-    frame = _known(cases("dscope"))
+    frame, labels = filter_labels(cases("dscope"), top_k=config.top_k)
     split = get_split(config.seed)
     print("[learn_y/last_block] shared split\n" + describe(split), flush=True)
     train_rows, val_rows = _rows(frame, split["train"]), _rows(frame, split["val"])
     if len(train_rows) < 2:
         raise RuntimeError(f"Only {len(train_rows)} labelled training images")
-    labels = sorted({str(row["y16"]) for row in train_rows})
 
     encoder = get_image_encoder(config.encoder, device=device, pool=config.pool)
     encoder._load()
@@ -119,14 +121,14 @@ def train_block(config: BlockConfig) -> Path:
         if improved:
             best_val = val_loss
             wait = 0
-            _save_block(dest, block, config.encoder)
+            _save_block(dest, block, config.encoder, loss=config.loss)
         else:
             wait += 1
             if config.patience > 0 and wait >= config.patience:
                 print(f"[learn_y/last_block] early stop at epoch {epoch + 1}", flush=True)
                 break
     if wait == 0:
-        _save_block(dest, block, config.encoder)
+        _save_block(dest, block, config.encoder, loss=config.loss)
     print(f"[learn_y/last_block] saved {dest}")
     return dest
 
@@ -140,23 +142,18 @@ def _open_last_block(encoder):
     return block
 
 
-def _save_block(path: Path, block, base: str) -> None:
+def _save_block(path: Path, block, base: str, loss: str = "supcon") -> None:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     torch.save(
         {
             "type": "last_block",
             "base": base,
-            "objective": "infonce",
+            "objective": loss,
             "block": {key: value.detach().cpu() for key, value in block.state_dict().items()},
         },
         path,
     )
-
-
-def _known(frame):
-    known = frame["y16"].astype(str) != "unknown"
-    return frame.loc[known].reset_index(drop=True)
 
 
 def _parse() -> BlockConfig:
@@ -172,6 +169,8 @@ def _parse() -> BlockConfig:
     parser.add_argument("--patience", type=int, default=3)
     parser.add_argument("--checkpoint", type=Path, default=None)
     parser.add_argument("--overwrite", action="store_true")
+    parser.add_argument("--balanced", action="store_true", help="class-balanced batch sampling")
+    parser.add_argument("--top-k", type=int, default=None, help="keep only the top-K most prevalent diagnoses")
     args = parser.parse_args()
     return BlockConfig(
         encoder=args.encoder,
@@ -185,6 +184,8 @@ def _parse() -> BlockConfig:
         batch_size=args.batch_size,
         checkpoint=args.checkpoint,
         overwrite=args.overwrite,
+        balanced=args.balanced,
+        top_k=args.top_k,
     )
 
 

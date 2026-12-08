@@ -39,5 +39,5 @@ Each VLM run is its own file, named with the model:
 `tmp/hair_gpt54.csv`, then `tmp/hair_opus48.csv` if you switch `MODEL`.
 The column inside uses the same name. Raw replies are
 `tmp/hair_gpt54_raw.csv`. The merge cell writes one final table per model,
-`results/spurious_labels_gpt54.csv` and `results/spurious_labels_opus48.csv`,
+`ai_labels/spurious_labels_gpt54.csv` and `ai_labels/spurious_labels_opus48.csv`,
 each containing the pixel scores plus that model's labels.

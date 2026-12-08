@@ -27,6 +27,7 @@ from utils.cases import cases
 from reasonedit.encoders.images import load_rgb
 
 from edit_encoder.learn_y.encoder import LearnYEncoder, checkpoint_file, encoder_name
+from edit_encoder.learn_y.train import filter_labels
 from edit_encoder.shared.cache import save_embeddings
 from edit_encoder.shared.eval import diagnosis_consistency
 from edit_encoder.shared.split import get_split
@@ -47,12 +48,14 @@ def evaluate(
     ks: tuple[int, ...] = _KS,
     device: str | None = None,
     cache: bool = True,
+    top_k: int | None = None,
 ) -> dict:
     encoder = encoder.lower().strip()
     method = method.lower().strip()
     device = _device(device)
     path = Path(checkpoint) if checkpoint else checkpoint_file(encoder, method=method)
-    frame = cases("dscope").sort_values("case_id").reset_index(drop=True)
+    frame, _kept = filter_labels(cases("dscope"), top_k=top_k)
+    frame = frame.sort_values("case_id").reset_index(drop=True)
     del n_train, n_val
 
     # encode all images once
@@ -166,6 +169,7 @@ def _parse():
     parser.add_argument("--ks", default="5,10,20")
     parser.add_argument("--device", default=None)
     parser.add_argument("--no-cache", action="store_true")
+    parser.add_argument("--top-k", type=int, default=None, help="keep only the top-K most prevalent diagnoses")
     args = parser.parse_args()
     ks = tuple(int(part) for part in args.ks.split(",") if part.strip())
     return evaluate(
@@ -179,6 +183,7 @@ def _parse():
         ks=ks,
         device=args.device,
         cache=not args.no_cache,
+        top_k=args.top_k,
     )
 
 

@@ -53,6 +53,8 @@ class TrainConfig:
     batch_size: int = 32
     checkpoint: Path | None = None
     overwrite: bool = False
+    balanced: bool = False
+    top_k: int | None = None
 
 
 def train(config: TrainConfig) -> Path:
@@ -65,13 +67,12 @@ def train(config: TrainConfig) -> Path:
         print(f"[learn_y] using cached adapter {destination}")
         return destination
 
-    frame = _known(cases("dscope"))
+    frame, labels = filter_labels(cases("dscope"), top_k=config.top_k)
     split = get_split(config.seed)
     print("[learn_y] shared split\n" + describe(split), flush=True)
     train_rows, val_rows = _rows(frame, split["train"]), _rows(frame, split["val"])
     if len(train_rows) < 2:
         raise RuntimeError(f"Only {len(train_rows)} labeled training images")
-    labels = sorted({str(row["y16"]) for row in train_rows})
     encoder = get_image_encoder(config.encoder, device=device, pool=config.pool)
     encoder._load()
     _freeze(encoder._model)
@@ -116,9 +117,20 @@ def train(config: TrainConfig) -> Path:
     return destination
 
 
-def _known(frame):
-    known = frame["y16"].astype(str) != "unknown"
-    return frame.loc[known].reset_index(drop=True)
+def filter_labels(frame, top_k: int | None = None):
+    """Keep only known diagnoses, optionally restricted to the *top_k* most
+    prevalent classes (by total count across all splits).
+
+    Returns ``(filtered_frame, kept_labels_sorted)``.
+    """
+    known = frame["y16"].astype(str).str.lower() != "unknown"
+    frame = frame.loc[known].reset_index(drop=True)
+    if top_k is not None:
+        counts = frame["y16"].value_counts()
+        keep = set(counts.index[:top_k])
+        frame = frame.loc[frame["y16"].isin(keep)].reset_index(drop=True)
+    labels = sorted(frame["y16"].astype(str).unique())
+    return frame, labels
 
 
 def _rows(frame, ids: list[str]) -> list[dict]:
@@ -126,25 +138,69 @@ def _rows(frame, ids: list[str]) -> list[dict]:
     for row in frame.to_dict("records"):
         by_id[str(row["case_id"])] = row
         by_id[Path(row["path"]).stem] = row
-    missing = [case_id for case_id in ids if case_id not in by_id]
-    if missing:
-        raise FileNotFoundError(f"{len(missing)} split ids have no labeled image, first: {missing[0]}")
-    return [by_id[case_id] for case_id in ids]
+    return [by_id[case_id] for case_id in ids if case_id in by_id]
+
+
+def _balanced_batches(rows, batch_size: int) -> list[list[dict]]:
+    """Build class-balanced batches for training.
+
+    Each batch draws ``ceil(batch_size / n_classes)`` samples per class
+    (with replacement for rare classes), so every class appears ≥2 times.
+    Total samples per epoch ≈ original dataset size (rounded to whole batches).
+    """
+    from collections import defaultdict
+    by_class: dict[str, list[dict]] = defaultdict(list)
+    for row in rows:
+        by_class[str(row["y16"])].append(row)
+    classes = sorted(by_class)
+    n_classes = len(classes)
+    per_class = max(batch_size // n_classes, 2)  # ≥2 so SupCon always has a positive pair
+    actual_bs = per_class * n_classes
+    n_batches = max(len(rows) // actual_bs, 1)
+
+    # shuffle each class pool independently
+    pools: dict[str, list[dict]] = {}
+    for cls in classes:
+        pool = list(by_class[cls])
+        random.shuffle(pool)
+        pools[cls] = pool
+
+    batches: list[list[dict]] = []
+    cursors: dict[str, int] = {cls: 0 for cls in classes}
+    for _ in range(n_batches):
+        batch: list[dict] = []
+        for cls in classes:
+            pool = pools[cls]
+            for _ in range(per_class):
+                if cursors[cls] >= len(pool):
+                    random.shuffle(pool)
+                    cursors[cls] = 0
+                batch.append(pool[cursors[cls]])
+                cursors[cls] += 1
+        random.shuffle(batch)
+        batches.append(batch)
+    return batches
 
 
 def _mean_loss(encoder, objective, rows, config, *, optimizer) -> float:
     updating = optimizer is not None
     objective.train(updating)
-    order = list(rows)
-    if updating:
-        random.shuffle(order)
-    if not order:
+    if not rows:
         return float("nan")
+    if updating and getattr(config, "balanced", False):
+        batches = _balanced_batches(rows, config.batch_size)
+    elif updating:
+        order = list(rows)
+        random.shuffle(order)
+        step = max(int(config.batch_size), 1)
+        batches = [order[s:s + step] for s in range(0, len(order), step)]
+    else:
+        # validation: sequential, no oversampling
+        step = max(int(config.batch_size), 1)
+        batches = [rows[s:s + step] for s in range(0, len(rows), step)]
     total = 0.0
     seen = 0
-    step = max(int(config.batch_size), 1)
-    for start in range(0, len(order), step):
-        batch = order[start:start + step]
+    for batch in batches:
         images = [load_rgb(row["path"]) for row in batch]
         labels = [str(row["y16"]) for row in batch]
         if updating:
@@ -201,6 +257,8 @@ def _parse() -> TrainConfig:
     parser.add_argument("--patience", type=int, default=3)
     parser.add_argument("--checkpoint", type=Path, default=None)
     parser.add_argument("--overwrite", action="store_true")
+    parser.add_argument("--balanced", action="store_true", help="class-balanced batch sampling")
+    parser.add_argument("--top-k", type=int, default=None, help="keep only the top-K most prevalent diagnoses")
     args = parser.parse_args()
     return TrainConfig(
         encoder=args.encoder,
@@ -217,6 +275,8 @@ def _parse() -> TrainConfig:
         batch_size=args.batch_size,
         checkpoint=args.checkpoint,
         overwrite=args.overwrite,
+        balanced=args.balanced,
+        top_k=args.top_k,
     )
 
 

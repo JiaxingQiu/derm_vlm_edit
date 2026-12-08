@@ -17,6 +17,7 @@ import numpy as np
 import plotly.graph_objects as go
 from plotly.colors import qualitative
 
+from .cases import AI_LABEL_COLUMNS
 from .paths import CACHE, OUT, REPO
 
 if str(REPO) not in sys.path:
@@ -24,7 +25,7 @@ if str(REPO) not in sys.path:
 
 from reasonedit.encoders.images import load_rgb
 
-COLUMNS = {
+_BASE_COLUMNS = {
     "y16": "diagnosis (y16)",
     "y3": "benign / malignant",
     "x_skintype": "skin type",
@@ -32,6 +33,15 @@ COLUMNS = {
     "x_location": "body site",
     "patient_id": "patient",
 }
+
+
+def _build_columns():
+    cols = dict(_BASE_COLUMNS)
+    cols.update(AI_LABEL_COLUMNS)
+    return cols
+
+
+COLUMNS = _build_columns()
 _PALETTE = qualitative.Dark24 + qualitative.Light24
 _UNKNOWN = "#d0d0d0"
 _LEGEND_LIMIT = 24

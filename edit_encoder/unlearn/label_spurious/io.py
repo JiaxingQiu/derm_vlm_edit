@@ -12,7 +12,7 @@ from PIL import Image
 _REPO = Path(__file__).resolve().parents[3]
 _VIZ = _REPO / "viz"
 TMP = Path(__file__).resolve().parent / "tmp"
-RESULTS = Path(__file__).resolve().parent / "results"
+RESULTS = Path(__file__).resolve().parent / "ai_labels"
 
 
 def load_cases() -> pd.DataFrame:
@@ -43,7 +43,7 @@ def save_scores(name: str, frame: pd.DataFrame) -> Path:
 
 
 def merge_labels() -> dict[str, pd.DataFrame]:
-    """Write one ``results/spurious_labels_{model}.csv`` per model that has labels.
+    """Write one ``ai_labels/spurious_labels_{model}.csv`` per model that has labels.
 
     Pixel checkpoints are included in every model file. A model's VLM files are
     the ones named ``tmp/{artifact}_{model}.csv``.

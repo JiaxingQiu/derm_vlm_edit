@@ -42,6 +42,18 @@ def save_scores(name: str, frame: pd.DataFrame) -> Path:
     return path
 
 
+def load_checkpoint(name: str) -> pd.DataFrame | None:
+    """Return ``tmp/{name}.csv`` when it already exists."""
+    path = TMP / f"{name}.csv"
+    if not path.is_file():
+        return None
+    table = pd.read_csv(path)
+    if "case_id" in table.columns:
+        table["case_id"] = table["case_id"].astype(str)
+    print(f"[{name}] loaded {path.name} ({len(table)} rows)")
+    return table
+
+
 def merge_labels() -> dict[str, pd.DataFrame]:
     """Write one ``ai_labels/spurious_labels_{model}.csv`` per model that has labels.
 

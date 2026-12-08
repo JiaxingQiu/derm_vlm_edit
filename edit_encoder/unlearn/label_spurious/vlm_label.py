@@ -1,10 +1,7 @@
 """Yes/no VLM labeling with optional few-shot examples.
 
-Zero-shot by default. If ``examples/{name}_yes1.jpg``, ``_yes2.jpg``,
-``_no1.jpg``, ``_no2.jpg`` exist, switches to 4-shot automatically.
-
-One artifact per call. Each model is written to its own file,
-``tmp/{name}_{model}.csv``, so a later model does not share or overwrite it.
+Each model writes ``tmp/{name}_{model}.csv``. A rerun skips case ids already
+in that file. Delete the file to start over.
 """
 
 from __future__ import annotations
@@ -57,7 +54,6 @@ def label_yes_no(
     frame: pd.DataFrame | None = None,
     models: tuple[str, ...] = ("gpt54",),
     max_images: int = 0,
-    overwrite: bool = False,
     examples: list[tuple[Image.Image, str]] | None = None,
     few_shot: bool | None = None,
 ) -> pd.DataFrame:
@@ -84,7 +80,7 @@ def label_yes_no(
     print(f"[{name}] {n_shot}-shot prompting")
 
     tables = [
-        _label_model(name, prompt, frame, model, max_images, overwrite, examples)
+        _label_model(name, prompt, frame, model, max_images, examples)
         for model in models
     ]
     labeled = tables[0]
@@ -103,14 +99,11 @@ def _yes_no(text: str) -> int:
     return -1
 
 
-def _label_model(name, prompt, frame, model, max_images, overwrite, examples) -> pd.DataFrame:
+def _label_model(name, prompt, frame, model, max_images, examples) -> pd.DataFrame:
     """Write ``tmp/{name}_{model}.csv`` and return it."""
     column = f"{name}_{model}"
     out_path = TMP / f"{name}_{model}.csv"
     raw_path = TMP / f"{name}_{model}_raw.csv"
-    if overwrite:
-        out_path.unlink(missing_ok=True)
-        raw_path.unlink(missing_ok=True)
     done = set()
     if out_path.is_file():
         saved = pd.read_csv(out_path)

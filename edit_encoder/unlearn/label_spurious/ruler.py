@@ -29,10 +29,9 @@ def scores(
     frame: pd.DataFrame | None = None,
     models: tuple[str, ...] = ("gpt54",),
     max_images: int = 0,
-    overwrite: bool = False,
     few_shot: bool | None = None,
 ) -> pd.DataFrame:
     return label_yes_no(
         "ruler", PROMPT, frame=frame, models=models,
-        max_images=max_images, overwrite=overwrite, few_shot=few_shot,
+        max_images=max_images, few_shot=few_shot,
     )

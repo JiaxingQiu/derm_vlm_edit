@@ -91,18 +91,30 @@ def _unpredemb_spec(name: str):
     )
 
 
+import re as _re
+
+_LEARNY_FIXED = ("last_block", "linear")
+_LEARNY_LORA_RE = _re.compile(r"lora\d+")
+
+
 def _learny_spec(name: str):
-    """``learny-panderm-infonce`` -> base. None when it is not one."""
+    """``learny-panderm-linear``, ``learny-panderm-lora8``, etc. -> base + objective."""
     key = name.lower().strip()
-    prefix, suffix = "learny-", "-infonce"
-    if not (key.startswith(prefix) and key.endswith(suffix)):
+    if not key.startswith("learny-"):
         return None
-    base = key[len(prefix):-len(suffix)]
-    if base not in _UNPREDEMB_BASES:
-        raise ValueError(
-            f"Unknown image encoder {name!r}. Available: {sorted(_IMAGE) + _unpredemb_names()}"
-        )
-    return {"base": base, "objective": "infonce"}
+    body = key[len("learny-"):]
+    for method in _LEARNY_FIXED:
+        suffix = f"-{method}"
+        if body.endswith(suffix):
+            base = body[: -len(suffix)]
+            if base in _UNPREDEMB_BASES:
+                return {"base": base, "objective": method}
+    m = _re.search(r"-(lora\d+)$", body)
+    if m:
+        base = body[: m.start()]
+        if base in _UNPREDEMB_BASES:
+            return {"base": base, "objective": m.group(1)}
+    return None
 
 
 def get_image_encoder(name: str, device="cpu", **kwargs) -> ImageEncoder:

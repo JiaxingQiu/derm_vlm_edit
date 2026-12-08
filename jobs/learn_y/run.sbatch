@@ -10,10 +10,11 @@
 #SBATCH --output=log/slurm-%x-%j.out
 #SBATCH --error=log/slurm-%x-%j.err
 
-# Train a diagnosis InfoNCE LoRA and cache embeddings for the viz.
+# Train a diagnosis-supervised encoder edit and cache embeddings for the viz.
 #
 #   cd jobs/learn_y && mkdir -p log
-#   sbatch run.sbatch
+#   sbatch run.sbatch                         # linear (default)
+#   sbatch run.sbatch --method infonce        # LoRA
 #   sbatch run.sbatch --encoder dinov2
 
 set -euo pipefail

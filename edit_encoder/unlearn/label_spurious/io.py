@@ -11,6 +11,7 @@ from PIL import Image
 
 _REPO = Path(__file__).resolve().parents[3]
 _VIZ = _REPO / "viz"
+TMP = Path(__file__).resolve().parent / "tmp"
 RESULTS = Path(__file__).resolve().parent / "results"
 
 
@@ -33,35 +34,55 @@ def load_rgb(path: str, max_side: int) -> np.ndarray:
 
 
 def save_scores(name: str, frame: pd.DataFrame) -> Path:
-    """Write one artifact table to ``results/{name}.csv``."""
-    RESULTS.mkdir(parents=True, exist_ok=True)
-    path = RESULTS / f"{name}.csv"
+    """Write one artifact checkpoint to ``tmp/{name}.csv``."""
+    TMP.mkdir(parents=True, exist_ok=True)
+    path = TMP / f"{name}.csv"
     frame.to_csv(path, index=False)
     print(f"[label] wrote {path} ({len(frame)} rows)")
     return path
 
 
-def merge_labels() -> pd.DataFrame:
-    """Join every ``results/*.csv`` that has a ``case_id`` column."""
-    tables = []
-    for path in sorted(RESULTS.glob("*.csv")):
-        if path.stem.endswith("_raw") or path.name == "spurious_labels.csv":
+def merge_labels() -> dict[str, pd.DataFrame]:
+    """Write one ``results/spurious_labels_{model}.csv`` per model that has labels.
+
+    Pixel checkpoints are included in every model file. A model's VLM files are
+    the ones named ``tmp/{artifact}_{model}.csv``.
+    """
+    from edit_encoder.unlearn.label_spurious.clients import MODELS
+
+    pixel_tables: list[pd.DataFrame] = []
+    by_model: dict[str, list[pd.DataFrame]] = {model: [] for model in MODELS}
+    for path in sorted(TMP.glob("*.csv")):
+        if path.stem.endswith("_raw"):
             continue
         table = pd.read_csv(path)
         if "case_id" not in table.columns:
             continue
         table["case_id"] = table["case_id"].astype(str)
-        tables.append(table)
-    if not tables:
-        return pd.DataFrame()
+        model = next((name for name in MODELS if path.stem.endswith(f"_{name}")), None)
+        if model is None:
+            pixel_tables.append(table)
+        else:
+            by_model[model].append(table)
+
+    written = {}
+    RESULTS.mkdir(parents=True, exist_ok=True)
+    for model, tables in by_model.items():
+        if not tables:
+            continue
+        merged = _join(pixel_tables + tables)
+        out = RESULTS / f"spurious_labels_{model}.csv"
+        merged.to_csv(out, index=False)
+        print(f"[label] wrote {out} ({len(merged)} rows, {merged.shape[1]} columns)")
+        written[model] = merged
+    return written
+
+
+def _join(tables: list[pd.DataFrame]) -> pd.DataFrame:
     merged = tables[0]
     for table in tables[1:]:
         overlap = [column for column in table.columns if column != "case_id" and column in merged.columns]
-        table = table.drop(columns=overlap)
-        merged = merged.merge(table, on="case_id", how="outer")
-    out = RESULTS / "spurious_labels.csv"
-    merged.to_csv(out, index=False)
-    print(f"[label] wrote {out} ({len(merged)} rows, {merged.shape[1]} columns)")
+        merged = merged.merge(table.drop(columns=overlap), on="case_id", how="outer")
     return merged
 
 

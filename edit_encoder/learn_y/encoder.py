@@ -1,11 +1,18 @@
-"""Frozen base encoder plus a diagnosis-supervised LoRA.
+"""Frozen base encoder plus a diagnosis-supervised edit.
 
-The registered name is ``learny-{base}-infonce``. ``alpha = 0`` is the
-original encoder. ``alpha = 1`` is the tuned one.
+Modes:
+
+* ``learny-{base}-linear``     — learned linear map W on frozen embeddings.
+* ``learny-{base}-last_block`` — every weight in the last transformer block.
+* ``learny-{base}-lora8``      — rank-8 LoRA on the last block attention.
+* ``learny-{base}-lora16``     — rank-16, etc.
+
+``alpha = 0`` is the original encoder.  ``alpha = 1`` is the tuned one.
 """
 
 from __future__ import annotations
 
+import re
 import sys
 from pathlib import Path
 from typing import List, Union
@@ -24,7 +31,7 @@ from reasonedit.encoders.dinov2 import DINOv2Encoder
 from reasonedit.encoders.panderm import PanDermEncoder
 
 from edit_encoder.shared.cache import run_dir
-from edit_encoder.shared.lora import attach, load_weights, read_checkpoint, set_alpha
+from edit_encoder.shared.lora import _last_blocks, attach, load_weights, read_checkpoint, set_alpha
 from edit_encoder.unlearn.encoder import embed, vision_module
 
 _BASES = {
@@ -33,22 +40,28 @@ _BASES = {
     "biomedclip": BiomedCLIPEncoder,
 }
 
-
-def encoder_name(base: str) -> str:
-    return f"learny-{base.lower().strip()}-infonce"
+_FIXED_METHODS = ("linear", "last_block")
 
 
-def checkpoint_file(base: str) -> Path:
-    return run_dir("learn_y", encoder_name(base)) / "adapter.pt"
+def _is_valid_method(method: str) -> bool:
+    return method in _FIXED_METHODS or bool(re.fullmatch(r"lora\d+", method))
+
+
+def encoder_name(base: str, method: str = "lora8") -> str:
+    return f"learny-{base.lower().strip()}-{method}"
+
+
+def checkpoint_file(base: str, method: str = "lora8") -> Path:
+    return run_dir("learn_y", encoder_name(base, method)) / "adapter.pt"
 
 
 class LearnYEncoder(ImageEncoder):
-    """Base encoder with a trained diagnosis LoRA. Weights load on the first encode."""
+    """Base encoder with a trained diagnosis edit.  Weights load on first encode."""
 
     def __init__(
         self,
         base: str = "panderm",
-        objective: str = "infonce",
+        objective: str = "lora8",
         checkpoint: str | None = None,
         alpha: float = 1.0,
         device: Union[str, torch.device] = "cpu",
@@ -57,16 +70,18 @@ class LearnYEncoder(ImageEncoder):
         key = base.lower().strip()
         if key not in _BASES:
             raise ValueError(f"Unknown base encoder {base!r}. Expected one of {sorted(_BASES)}")
-        if objective.lower().strip() not in {"infonce", "clip"}:
-            raise ValueError(f"learn_y only trains infonce, got {objective!r}")
+        method = objective.lower().strip()
+        if not _is_valid_method(method):
+            raise ValueError(f"learn_y method {objective!r} not recognised. Try: linear, last_block, lora8, lora16, ...")
         self._base_name = key
-        self._objective = "infonce"
-        self._checkpoint = Path(checkpoint) if checkpoint else checkpoint_file(key)
+        self._method = method
+        self._checkpoint = Path(checkpoint) if checkpoint else checkpoint_file(key, method)
         self._alpha = float(alpha)
         self._device = torch.device(device) if isinstance(device, str) else device
         self._pool = pool
         self._base: ImageEncoder | None = None
         self._adapters: dict | None = None
+        self._linear_W: torch.Tensor | None = None
 
     def _load(self) -> None:
         if self._base is not None:
@@ -75,19 +90,27 @@ class LearnYEncoder(ImageEncoder):
         if not path.is_file():
             raise FileNotFoundError(
                 f"No learn_y checkpoint at {path}. "
-                f"python -m edit_encoder.learn_y.train --encoder {self._base_name}"
+                f"python -m edit_encoder.learn_y.run --encoder {self._base_name} --method {self._method}"
             )
         blob = read_checkpoint(path)
         if blob.get("base") != self._base_name:
             raise ValueError(f"{path} is {blob.get('base')}, not {self._base_name}")
+
         encoder = _BASES[self._base_name](device=self._device, pool=self._pool)
         encoder._load()
         _freeze(encoder._model)
-        adapters = attach(vision_module(encoder), int(blob["rank"]))
-        load_weights(adapters, blob)
-        set_alpha(adapters, self._alpha)
+
+        if blob.get("type") == "linear_map":
+            self._linear_W = blob["W"].to(self._device)
+        elif blob.get("type") == "last_block":
+            _load_block(vision_module(encoder), blob["block"], self._alpha)
+        else:
+            adapters = attach(vision_module(encoder), int(blob["rank"]))
+            load_weights(adapters, blob)
+            set_alpha(adapters, self._alpha)
+            self._adapters = adapters
+
         self._base = encoder
-        self._adapters = adapters
 
     def set_alpha(self, alpha: float) -> None:
         self._alpha = float(alpha)
@@ -97,7 +120,16 @@ class LearnYEncoder(ImageEncoder):
     @torch.no_grad()
     def encode(self, images: Union[List[Image.Image], Image.Image]) -> torch.Tensor:
         self._load()
-        return self._base.encode(images)
+        z = self._base.encode(images)
+        if self._linear_W is not None:
+            a = self._alpha
+            if a == 0:
+                return z
+            z_edit = z.float() @ self._linear_W.T.to(z.device)
+            if a == 1:
+                return z_edit.to(z.dtype)
+            return (((1 - a) * z.float()) + (a * z_edit)).to(z.dtype)
+        return z
 
     @property
     def dim(self) -> int:
@@ -106,7 +138,24 @@ class LearnYEncoder(ImageEncoder):
 
     @property
     def name(self) -> str:
-        return encoder_name(self._base_name)
+        return encoder_name(self._base_name, self._method)
+
+
+def _load_block(module: nn.Module, tuned: dict, alpha: float) -> None:
+    _, blocks = _last_blocks(module)
+    block = blocks[-1]
+    if alpha == 0:
+        return
+    device = next(block.parameters()).device
+    if alpha == 1:
+        block.load_state_dict({key: value.to(device) for key, value in tuned.items()})
+        return
+    current = block.state_dict()
+    mixed = {
+        key: (1 - alpha) * current[key] + alpha * tuned[key].to(current[key].device, current[key].dtype)
+        for key in current
+    }
+    block.load_state_dict(mixed)
 
 
 def _freeze(module: nn.Module) -> None:

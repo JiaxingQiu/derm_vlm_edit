@@ -1,42 +1,37 @@
-"""Dermoscope border: a dark ring at the edge of the circular field.
+"""Dermoscope border: the dark physical rim of the dermoscope visible at the edge of the circular field.
 
-The ring is compared with the skin inside it. Pixels outside the circle, and
-pixels that are already pure black, are left out so this score is not the
-black-background score.
+This is NOT the black background padding — it is the metallic or plastic ring
+of the device itself, visible as a dark band just inside or at the boundary
+of the illuminated skin area.
+
+2-shot: place ``dermoscope_border_yes1.jpg``, ``_yes2.jpg``, ``_no1.jpg``,
+``_no2.jpg`` in ``examples/`` to upgrade from 0-shot.
 """
 
 from __future__ import annotations
 
-import numpy as np
 import pandas as pd
-from tqdm import tqdm
 
-from edit_encoder.unlearn.label_spurious.io import load_cases, load_rgb
+from edit_encoder.unlearn.label_spurious.vlm_label import label_yes_no
 
-SCORE = "dermoscope_border_score"
-
-
-def score_image(rgb: np.ndarray) -> float:
-    """How much darker the field rim is than the skin inside it."""
-    luminance = rgb.mean(axis=2)
-    height, width = luminance.shape
-    yy, xx = np.ogrid[:height, :width]
-    cy, cx = (height - 1) / 2.0, (width - 1) / 2.0
-    dist = np.sqrt((yy - cy) ** 2 + (xx - cx) ** 2)
-    short = min(height, width)
-    visible = luminance > 15
-    rim = (dist >= 0.38 * short) & (dist <= 0.46 * short) & visible
-    inner = (dist >= 0.12 * short) & (dist <= 0.28 * short) & visible
-    if int(rim.sum()) < 30 or int(inner.sum()) < 30:
-        return 0.0
-    inner_mean = float(luminance[inner].mean())
-    rim_mean = float(luminance[rim].mean())
-    return (inner_mean - rim_mean) / (inner_mean + 1e-6)
+PROMPT = (
+    "Is a sharp physical rim or housing of the dermoscope device visible? "
+    "YES means you can see the actual metallic or plastic edge of the device "
+    "as a distinct ring or arc with a hard boundary. "
+    "NO if the image only has gradual optical vignetting (soft darkening toward "
+    "the edges), or only black background padding outside the circular field. "
+    "Vignetting alone is NOT the dermoscope border."
+)
 
 
-def scores(frame: pd.DataFrame | None = None, max_side: int = 384) -> pd.DataFrame:
-    frame = load_cases() if frame is None else frame
-    values = []
-    for row in tqdm(frame.itertuples(index=False), total=len(frame), desc="dermoscope_border"):
-        values.append(score_image(load_rgb(row.path, max_side)))
-    return pd.DataFrame({"case_id": frame["case_id"].astype(str), SCORE: values})
+def scores(
+    frame: pd.DataFrame | None = None,
+    models: tuple[str, ...] = ("gpt54",),
+    max_images: int = 0,
+    overwrite: bool = False,
+    few_shot: bool | None = None,
+) -> pd.DataFrame:
+    return label_yes_no(
+        "dermoscope_border", PROMPT, frame=frame, models=models,
+        max_images=max_images, overwrite=overwrite, few_shot=few_shot,
+    )

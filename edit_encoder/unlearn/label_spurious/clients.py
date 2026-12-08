@@ -1,7 +1,7 @@
-"""VLM client wrappers — GPT-5.4 and Claude Opus 4.8 via Azure.
+"""VLM client wrappers — GPT-5.4, Claude Opus 4.8, GPT-5.3 via Azure.
 
-Reuses the base64 encoding and client patterns from derm_vlms.
-Requires tokens.py in this folder or on sys.path.
+Each query function accepts an optional ``examples`` list of (Image, "YES"/"NO")
+pairs for few-shot prompting.
 """
 
 from __future__ import annotations
@@ -36,6 +36,44 @@ def _data_url(image: Image.Image) -> str:
 
 
 # ---------------------------------------------------------------------------
+# GPT (OpenAI) few-shot content builder
+# ---------------------------------------------------------------------------
+
+def _gpt_content(image: Image.Image, prompt: str, examples: list[tuple[Image.Image, str]] | None = None) -> list:
+    parts = []
+    if examples:
+        for ex_img, ex_label in examples:
+            parts.append({"type": "text", "text": f"Example ({ex_label}):"})
+            parts.append({"type": "image_url", "image_url": {"url": _data_url(ex_img), "detail": "high"}})
+    parts.append({"type": "text", "text": "Now label this image:"})
+    parts.append({"type": "image_url", "image_url": {"url": _data_url(image), "detail": "high"}})
+    parts.append({"type": "text", "text": prompt})
+    return parts
+
+
+# ---------------------------------------------------------------------------
+# Claude (Anthropic) few-shot content builder
+# ---------------------------------------------------------------------------
+
+def _claude_content(image: Image.Image, prompt: str, examples: list[tuple[Image.Image, str]] | None = None) -> list:
+    parts = []
+    if examples:
+        for ex_img, ex_label in examples:
+            parts.append({"type": "text", "text": f"Example ({ex_label}):"})
+            parts.append({
+                "type": "image",
+                "source": {"type": "base64", "media_type": "image/jpeg", "data": _image_b64(ex_img)},
+            })
+    parts.append({"type": "text", "text": "Now label this image:"})
+    parts.append({
+        "type": "image",
+        "source": {"type": "base64", "media_type": "image/jpeg", "data": _image_b64(image)},
+    })
+    parts.append({"type": "text", "text": prompt})
+    return parts
+
+
+# ---------------------------------------------------------------------------
 # GPT-5.4
 # ---------------------------------------------------------------------------
 
@@ -50,20 +88,17 @@ def gpt54_client():
     )
 
 
-def gpt54_query(client, image: Image.Image, system: str, prompt: str, max_tokens: int = 256) -> str:
+def gpt54_query(
+    client, image: Image.Image, system: str, prompt: str,
+    max_tokens: int = 256, examples: list[tuple[Image.Image, str]] | None = None,
+) -> str:
     from tokens import AZURE_GPT54_DEPLOYMENT
 
     resp = client.chat.completions.create(
         model=AZURE_GPT54_DEPLOYMENT,
         messages=[
             {"role": "system", "content": system},
-            {
-                "role": "user",
-                "content": [
-                    {"type": "image_url", "image_url": {"url": _data_url(image), "detail": "high"}},
-                    {"type": "text", "text": prompt},
-                ],
-            },
+            {"role": "user", "content": _gpt_content(image, prompt, examples)},
         ],
         max_completion_tokens=max_tokens,
     )
@@ -84,23 +119,17 @@ def opus48_client():
     )
 
 
-def opus48_query(client, image: Image.Image, system: str, prompt: str, max_tokens: int = 256) -> str:
+def opus48_query(
+    client, image: Image.Image, system: str, prompt: str,
+    max_tokens: int = 256, examples: list[tuple[Image.Image, str]] | None = None,
+) -> str:
     from tokens import AZURE_CLAUDE_OPUS48_DEPLOYMENT
 
     msg = client.messages.create(
         model=AZURE_CLAUDE_OPUS48_DEPLOYMENT,
         system=system,
         messages=[
-            {
-                "role": "user",
-                "content": [
-                    {
-                        "type": "image",
-                        "source": {"type": "base64", "media_type": "image/jpeg", "data": _image_b64(image)},
-                    },
-                    {"type": "text", "text": prompt},
-                ],
-            },
+            {"role": "user", "content": _claude_content(image, prompt, examples)},
         ],
         max_tokens=max_tokens,
     )
@@ -122,18 +151,15 @@ def gpt53_client():
     )
 
 
-def gpt53_query(client, image: Image.Image, system: str, prompt: str, max_tokens: int = 256) -> str:
+def gpt53_query(
+    client, image: Image.Image, system: str, prompt: str,
+    max_tokens: int = 256, examples: list[tuple[Image.Image, str]] | None = None,
+) -> str:
     resp = client.chat.completions.create(
         model="gpt-5.3-chat",
         messages=[
             {"role": "system", "content": system},
-            {
-                "role": "user",
-                "content": [
-                    {"type": "image_url", "image_url": {"url": _data_url(image), "detail": "high"}},
-                    {"type": "text", "text": prompt},
-                ],
-            },
+            {"role": "user", "content": _gpt_content(image, prompt, examples)},
         ],
         max_completion_tokens=max_tokens,
     )

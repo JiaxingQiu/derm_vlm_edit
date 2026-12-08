@@ -1,50 +1,32 @@
-"""Ruler score from periodic tick marks along the inner border of the field."""
+"""Ruler markings: physical ruler, scale bar, or measurement ticks visible in the image.
+
+2-shot: place ``ruler_yes1.jpg``, ``_yes2.jpg``, ``_no1.jpg``, ``_no2.jpg``
+in ``examples/`` to upgrade from 0-shot.
+"""
 
 from __future__ import annotations
 
-import numpy as np
 import pandas as pd
-from tqdm import tqdm
 
-from edit_encoder.unlearn.label_spurious.io import load_cases, load_rgb
+from edit_encoder.unlearn.label_spurious.vlm_label import label_yes_no
 
-SCORE = "ruler_score"
+PROMPT = (
+    "Are ruler markings or measurement tick marks visible in this dermoscopy image? "
+    "YES means you can see regularly spaced lines or numbers printed on a ruler "
+    "or scale bar, often labeled 'mm' or '3Gen'. "
+    "NO if the image only has the dermoscope border, hair strands, or image edges. "
+    "Skin texture lines and wrinkles are NOT ruler markings."
+)
 
 
-def score_image(rgb: np.ndarray) -> float:
-    """Strongest tick-frequency peak along the four inner edges."""
-    gray = rgb.astype(np.float32).mean(axis=2)
-    height, width = gray.shape
-    short = min(height, width)
-    band = max(6, int(0.06 * short))
-    inset = max(2, int(0.02 * short))
-    strips = (
-        gray[inset:inset + band, :],
-        gray[height - inset - band:height - inset, :],
-        gray[:, inset:inset + band],
-        gray[:, width - inset - band:width - inset],
+def scores(
+    frame: pd.DataFrame | None = None,
+    models: tuple[str, ...] = ("gpt54",),
+    max_images: int = 0,
+    overwrite: bool = False,
+    few_shot: bool | None = None,
+) -> pd.DataFrame:
+    return label_yes_no(
+        "ruler", PROMPT, frame=frame, models=models,
+        max_images=max_images, overwrite=overwrite, few_shot=few_shot,
     )
-    best = 0.0
-    for strip in strips:
-        if strip.ndim != 2 or min(strip.shape) < 4:
-            continue
-        profile = strip.mean(axis=0 if strip.shape[1] >= strip.shape[0] else 1)
-        profile = profile - profile.mean()
-        if float(profile.std()) < 1.0:
-            continue
-        spectrum = np.abs(np.fft.rfft(profile))
-        freqs = np.fft.rfftfreq(profile.size)
-        keep = (freqs > 1.0 / 36.0) & (freqs < 1.0 / 6.0)
-        if not np.any(keep):
-            continue
-        peak = float(spectrum[keep].max() / (spectrum[1:].mean() + 1e-6))
-        best = max(best, peak)
-    return best
-
-
-def scores(frame: pd.DataFrame | None = None, max_side: int = 512) -> pd.DataFrame:
-    frame = load_cases() if frame is None else frame
-    values = []
-    for row in tqdm(frame.itertuples(index=False), total=len(frame), desc="ruler"):
-        values.append(score_image(load_rgb(row.path, max_side)))
-    return pd.DataFrame({"case_id": frame["case_id"].astype(str), SCORE: values})

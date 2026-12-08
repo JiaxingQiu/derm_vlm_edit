@@ -1,17 +1,43 @@
 # Label spurious attributes
 
-The seven artifacts from the slide. `notebooks/run.ipynb` scores them in that order. A cut is chosen from that artifact's histogram and image grid, then saved on its own.
+The seven artifacts from the slide. `notebooks/run.ipynb` labels them in order.
 
-| File | Slide group | What it measures |
-|------|-------------|------------------|
-| `temperature.py` | Image | Warm–cool score on the surrounding skin |
-| `black_background.py` | Image | Near-black fraction outside the circular field |
-| `dermoscope_border.py` | Domain | Dark ring at the edge of the field |
-| `ruler.py` | Domain | Periodic ticks along the inner border |
-| `purple_ink.py` | Domain | Purple ink via GPT-5.4 + Opus 4.8 |
-| `hair.py` | Subject | Thin dark-structure coverage |
-| `body_position.py` | Subject | Anatomical site copied from MIDAS |
+| # | File | Slide group | Method | Few-shot |
+|---|------|-------------|--------|----------|
+| 1 | `temperature.py` | Image | pixel score | — |
+| 2 | `black_background.py` | Image | pixel score | — |
+| 3 | `dermoscope_border.py` | Domain | GPT-5.4 | 0→4-shot |
+| 4 | `ruler.py` | Domain | GPT-5.4 | 0→4-shot |
+| 5 | `purple_ink.py` | Domain | GPT-5.4 | 0→4-shot |
+| 6 | `hair.py` | Subject | GPT-5.4 | 0-shot |
+| 7 | `body_position.py` | Subject | GPT-5.4 | 0-shot |
 
-`tokens.py` in this folder supplies the Azure keys. It is read only by the purple-ink section.
+## Few-shot examples
 
-Output lands in `results/{artifact}.csv`. The last notebook cell joins them into `results/spurious_labels.csv`.
+All VLM artifacts run **0-shot** by default. To upgrade to **4-shot**, drop
+2 event + 2 clean example images into `examples/`:
+
+```
+examples/
+  {artifact}_yes1.jpg   # event example 1
+  {artifact}_yes2.jpg   # event example 2
+  {artifact}_no1.jpg    # clean example 1
+  {artifact}_no2.jpg    # clean example 2
+```
+
+The labeler auto-detects these and switches to 4-shot. Force 0-shot with
+`few_shot=False` in the notebook call.
+
+## Setup
+
+Place `tokens.py` with Azure keys in this folder (read only by VLM sections).
+
+## Output
+
+Pixel checkpoints are `tmp/temperature.csv` and `tmp/black_background.csv`.
+Each VLM run is its own file, named with the model:
+`tmp/hair_gpt54.csv`, then `tmp/hair_opus48.csv` if you switch `MODEL`.
+The column inside uses the same name. Raw replies are
+`tmp/hair_gpt54_raw.csv`. The merge cell writes one final table per model,
+`results/spurious_labels_gpt54.csv` and `results/spurious_labels_opus48.csv`,
+each containing the pixel scores plus that model's labels.

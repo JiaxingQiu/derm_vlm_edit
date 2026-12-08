@@ -1,9 +1,9 @@
-"""kNN diagnosis consistency of a diagnosis-supervised LoRA, then cache embeddings.
+"""kNN diagnosis consistency on train / val / test, then cache embeddings.
 
-The metric uses the same held-out dermoscopy images as unlearn. The cache
-stores every dermoscopy image so the viz can draw the full geometry.
+Encodes every dermoscopy image once. Evaluates kNN on each split separately
+so overfitting is visible in the metric.
 
-    python -m edit_encoder.learn_y.eval --encoder panderm
+    python -m edit_encoder.learn_y.eval --encoder panderm --method last_block
 """
 
 from __future__ import annotations
@@ -38,6 +38,7 @@ _KS = (5, 10, 20)
 def evaluate(
     encoder: str,
     *,
+    method: str = "lora8",
     checkpoint: Path | None = None,
     seed: int = 42,
     n_train: int = N_TRAIN,
@@ -48,42 +49,61 @@ def evaluate(
     cache: bool = True,
 ) -> dict:
     encoder = encoder.lower().strip()
+    method = method.lower().strip()
     device = _device(device)
-    path = Path(checkpoint) if checkpoint else checkpoint_file(encoder)
+    path = Path(checkpoint) if checkpoint else checkpoint_file(encoder, method=method)
     frame = cases("dscope").sort_values("case_id").reset_index(drop=True)
-    model = LearnYEncoder(base=encoder, checkpoint=path, alpha=1.0, device=device)
+    del n_train, n_val
+
+    # encode all images once
+    model = LearnYEncoder(base=encoder, objective=method, checkpoint=path, alpha=1.0, device=device)
     print(f"[learn_y] encoding {len(frame)} images")
     embeddings = _encode(model, frame["path"].tolist(), batch_size=batch_size)
     labels = frame["y16"].astype(str).to_numpy()
-    del n_train, n_val
-    test = set(get_split(seed)["test"])
+
+    # split masks
+    split = get_split(seed)
     stems = frame["case_id"].astype(str)
-    paths = frame["path"].map(lambda item: Path(item).stem)
-    keep = (stems.isin(test) | paths.isin(test)).to_numpy()
+    paths_col = frame["path"].map(lambda item: Path(item).stem)
+    masks = {}
+    for part in ("train", "val", "test"):
+        ids = set(split[part])
+        masks[part] = (stems.isin(ids) | paths_col.isin(ids)).to_numpy()
+
+    # kNN on each split
+    after = {}
+    for part in ("train", "val", "test"):
+        keep = masks[part]
+        if keep.sum() > 0:
+            after[part] = diagnosis_consistency(embeddings[keep], labels[keep], ks)
+
+    # original encoder on test for before/after comparison
+    before = _before(encoder, frame, masks["test"], labels, batch_size, ks, device)
+
     report = {
         "encoder": encoder,
-        "name": encoder_name(encoder),
+        "name": encoder_name(encoder, method),
         "checkpoint": str(path),
-        "n": int(keep.sum()),
-        "n_diagnoses": int(len(set(labels[keep].tolist()))),
         "seed": int(seed),
-        "after": diagnosis_consistency(embeddings[keep], labels[keep], ks),
+        "after": after,
     }
-    before = _before(encoder, frame, keep, labels, batch_size, ks, device)
     if before is not None:
         report["before"] = before
+
     _print(report, ks)
+
     if cache:
         folder = save_embeddings(
             "learn_y",
-            encoder_name(encoder),
+            encoder_name(encoder, method),
             "dscope",
             embeddings,
             frame["case_id"].astype(str).tolist(),
-            meta={"base": encoder, "objective": "infonce", "checkpoint": str(path)},
+            meta={"base": encoder, "checkpoint": str(path)},
         )
         report["cache"] = str(folder)
         print(f"[learn_y] cached {folder}")
+
     out = path.parent / "knn.json"
     out.write_text(json.dumps(report, indent=2))
     print(f"[learn_y] saved {out}")
@@ -91,11 +111,10 @@ def evaluate(
 
 
 def _before(encoder, frame, keep, labels, batch_size, ks, device):
-    """Original encoder on the same holdout."""
     from reasonedit.encoders import get_image_encoder
 
     model = get_image_encoder(encoder, device=device)
-    print(f"[learn_y] encoding holdout with the original {encoder}")
+    print(f"[learn_y] encoding test with the original {encoder}")
     paths = frame["path"].to_numpy()[keep].tolist()
     embeddings = _encode(model, paths, batch_size=batch_size)
     return diagnosis_consistency(embeddings, labels[keep], ks)
@@ -115,22 +134,30 @@ def _encode(model, paths: list[str], batch_size: int):
 
 
 def _print(report: dict, ks: tuple[int, ...]) -> None:
-    print(f"[learn_y] {report['name']}  n={report['n']}  diagnoses={report['n_diagnoses']}")
-    has_before = "before" in report
-    header = f"{'k':>6}  {'before':>8}  {'after':>8}" if has_before else f"{'k':>6}  {'after':>8}"
+    name = report["name"]
+    after = report["after"]
+    before = report.get("before")
+    print(f"\n[learn_y] {name}")
+    parts = [p for p in ("train", "val", "test") if p in after]
+    header = f"{'k':>6}"
+    if before:
+        header += f"  {'orig':>8}"
+    for part in parts:
+        header += f"  {part:>8}"
     print(header)
     for k in ks:
-        after = report["after"][str(k)]["macro"]
-        if has_before:
-            before = report["before"][str(k)]["macro"]
-            print(f"{k:>6}  {before:8.3f}  {after:8.3f}")
-        else:
-            print(f"{k:>6}  {after:8.3f}")
+        row = f"{k:>6}"
+        if before:
+            row += f"  {before[str(k)]['macro']:8.3f}"
+        for part in parts:
+            row += f"  {after[part][str(k)]['macro']:8.3f}"
+        print(row)
 
 
 def _parse():
     parser = argparse.ArgumentParser(description="kNN diagnosis consistency for learn_y")
     parser.add_argument("--encoder", default="panderm", choices=["dinov2", "panderm", "biomedclip"])
+    parser.add_argument("--method", default="last_block")
     parser.add_argument("--checkpoint", type=Path, default=None)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--n-train", type=int, default=N_TRAIN)
@@ -143,6 +170,7 @@ def _parse():
     ks = tuple(int(part) for part in args.ks.split(",") if part.strip())
     return evaluate(
         args.encoder,
+        method=args.method,
         checkpoint=args.checkpoint,
         seed=args.seed,
         n_train=args.n_train,

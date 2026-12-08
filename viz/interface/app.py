@@ -77,6 +77,12 @@ def _cached_path(encoder: str, mode: str):
     legacy = PATH_REPO / "viz" / "cache" / f"{encoder}_{mode}.npz"
     if legacy.exists():
         return legacy
+    try:
+        from edit_encoder.shared.cache import load_embeddings
+        if load_embeddings(encoder, mode) is not None:
+            return f"edit_encoder_cache:{encoder}:{mode}"
+    except Exception:
+        pass
     return None
 
 
@@ -157,7 +163,9 @@ def run_stream(body: dict, send):
         return
     df, encoded = _subset(df, encoded, count)
 
-    key = (encoder, mode, layout, len(df), _cached_path(encoder, mode).stat().st_mtime, SEED)
+    cp = _cached_path(encoder, mode)
+    mtime = cp.stat().st_mtime if hasattr(cp, "stat") else 0
+    key = (encoder, mode, layout, len(df), mtime, SEED)
     if key in _layouts:
         send(json.dumps({"progress": "Layout is cached."}))
         xy, idx, dist = _layouts[key]

@@ -30,7 +30,7 @@ from reasonedit.encoders import get_image_encoder
 from reasonedit.encoders.images import load_rgb
 
 from edit_encoder.learn_y.encoder import checkpoint_file, embed, vision_module
-from edit_encoder.learn_y.objectives import DiagnosisInfoNCE
+from edit_encoder.learn_y.objectives import make_objective
 from edit_encoder.shared.lora import adapter_parameters, attach, save
 from edit_encoder.shared.split import describe, get_split
 from edit_encoder.unlearn.train import N_TRAIN, N_VAL, _device, _seed
@@ -39,6 +39,7 @@ from edit_encoder.unlearn.train import N_TRAIN, N_VAL, _device, _seed
 @dataclass
 class TrainConfig:
     encoder: str = "panderm"
+    loss: str = "supcon"
     rank: int = 8
     lr: float = 1e-3
     epochs: int = 20
@@ -58,7 +59,8 @@ def train(config: TrainConfig) -> Path:
     _seed(config.seed)
     config.encoder = config.encoder.lower().strip()
     device = _device(config.device)
-    destination = Path(config.checkpoint) if config.checkpoint else checkpoint_file(config.encoder)
+    method = f"lora{config.rank}"
+    destination = Path(config.checkpoint) if config.checkpoint else checkpoint_file(config.encoder, method=method)
     if destination.is_file() and not config.overwrite:
         print(f"[learn_y] using cached adapter {destination}")
         return destination
@@ -74,14 +76,14 @@ def train(config: TrainConfig) -> Path:
     encoder._load()
     _freeze(encoder._model)
     adapters = attach(vision_module(encoder), config.rank)
-    objective = DiagnosisInfoNCE(encoder.dim, labels, temperature=config.temperature).to(device)
-    parameters = adapter_parameters(adapters) + list(objective.parameters())
+    objective = make_objective(config.loss, encoder.dim, labels, config.temperature).to(device)
+    parameters = adapter_parameters(adapters) + [p for p in objective.parameters() if p.requires_grad]
     optimizer = torch.optim.AdamW(parameters, lr=config.lr, weight_decay=0.01)
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
         optimizer, T_max=max(config.epochs, 1), eta_min=config.lr * 0.01,
     )
     print(
-        f"[learn_y] {config.encoder} infonce  diagnoses={len(labels)}  "
+        f"[learn_y] {config.encoder} {config.loss}  diagnoses={len(labels)}  "
         f"train={len(train_rows)} val={len(val_rows)} batch={config.batch_size} device={device}"
     )
     history = {"epoch": [], "train": [], "val": [], "lr": []}
@@ -102,14 +104,14 @@ def train(config: TrainConfig) -> Path:
         if improved:
             best_val = val_loss
             wait = 0
-            save(destination, adapters, base=config.encoder, objective="infonce", rank=config.rank)
+            save(destination, adapters, base=config.encoder, objective=method, rank=config.rank)
         else:
             wait += 1
             if config.patience > 0 and wait >= config.patience:
                 print(f"[learn_y] early stop at epoch {epoch + 1}", flush=True)
                 break
     if wait == 0:
-        save(destination, adapters, base=config.encoder, objective="infonce", rank=config.rank)
+        save(destination, adapters, base=config.encoder, objective=method, rank=config.rank)
     print(f"[learn_y] saved {destination}")
     return destination
 

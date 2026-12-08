@@ -30,7 +30,7 @@ if str(REPO) not in sys.path:
 
 from reasonedit.encoders.images import load_rgb  # noqa: E402
 from utils.cases import MODES, cases  # noqa: E402
-from utils.embed import ENCODERS, load  # noqa: E402
+from utils.embed import encoder_names, load  # noqa: E402
 from utils.geom import LAYOUTS, knn, project, purity  # noqa: E402
 from utils.paths import CACHE, REPO as PATH_REPO  # noqa: E402
 from utils.plot import COLUMNS, _BASE, _FOCUS, _NEAR, _figure, _marks, _paint  # noqa: E402
@@ -82,7 +82,7 @@ def _cached_path(encoder: str, mode: str):
 
 def _inventory():
     ready, waiting = [], []
-    for encoder in ENCODERS:
+    for encoder in encoder_names():
         for mode in MODES:
             item = {"encoder": encoder, "mode": mode}
             (ready if _cached_path(encoder, mode) else waiting).append(item)
@@ -92,7 +92,7 @@ def _inventory():
 def _meta():
     ready, waiting = _inventory()
     return {
-        "encoders": list(ENCODERS),
+        "encoders": list(encoder_names()),
         "modes": list(MODES),
         "layouts": list(LAYOUTS),
         "columns": COLUMNS,
@@ -129,7 +129,7 @@ def run_stream(body: dict, send):
     mode = str(body.get("mode", "")).strip().lower()
     layout = str(body.get("layout", "")).strip().lower()
     color = str(body.get("color", "y16")).strip()
-    if encoder not in ENCODERS or mode not in MODES or layout not in LAYOUTS:
+    if encoder not in encoder_names() or mode not in MODES or layout not in LAYOUTS:
         send(json.dumps({"error": "unknown encoder, image mode, or layout"}))
         return
     if color not in COLUMNS:

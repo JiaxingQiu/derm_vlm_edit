@@ -22,11 +22,11 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / "editing" / "shared"))
 
 import config as C  # noqa: E402
-from data_engineering.normalize_dx import normalize  # noqa: E402
+from data_engineering.normalize_dx import normalize, to_y3  # noqa: E402
 from extract import (  # noqa: E402
     ANNOTATORS, MODELS, SHORT_NAME, load_annotations, slot_text, _blank,
 )
-from gt import load as load_gt  # noqa: E402
+from gt import load as load_gt, load_y3  # noqa: E402
 
 JUDGMENTS = C.DERM_EDIT_ROOT / "data" / "normed" / "llm_judgments.json"
 
@@ -89,6 +89,56 @@ def load_cases() -> pd.DataFrame:
         gt_y = r["gt_y16"]
         m3 = any(normalize(_blank(r[f"diag_{i}_name"])).y16 == gt_y for i in (1, 2, 3))
         p3 = any(normalize(slot_text(r, i)).y16 == gt_y for i in (1, 2, 3))
+        model_top3.append(m3)
+        phys_top3.append(p3 if r["edited"] else m3)
+    cases["model_top3_ok"] = model_top3
+    cases["after_top3_ok"] = phys_top3
+    return cases
+
+
+def load_cases_y3() -> pd.DataFrame:
+    """Same reviews as load_cases, scored on MIDAS y3 (malignant / benign / other).
+
+    Free text still goes through the y16 rules, then Y16_TO_Y3. A review is
+    dropped when y3 conflicts, the model top-1 has no y3, or a changed top-1
+    has no y3. Lenient keeps a strict y3 match and also a saved GPT-4o y16
+    judgment that the free text names the pathology class. Top-3 is the y3 of
+    any slot, with no extra judgment.
+    """
+    gt16 = load_gt()
+    gt3 = load_y3()
+    judgments = _judgments()
+    df = load_annotations()
+    df = df[df["login_id"].isin(ANNOTATORS) & df["model"].isin(MODELS)].copy()
+    df["gt_y16"] = df["case_id"].map(gt16)
+    df["gt_y3"] = df["case_id"].map(gt3)
+    df["model_y3"] = df["model_top1"].map(to_y3)
+    df["physician_y3"] = df["physician_top1"].map(to_y3)
+
+    keep = df["gt_y3"].notna() & df["model_y3"].notna()
+    unscorable = df["changed"] & df["physician_y3"].isna()
+    cases = df[keep & ~unscorable].copy()
+
+    cases["annotator"] = cases["login_id"].map(SHORT_NAME)
+    cases["edited"] = cases["changed"]
+    cases["model_ok"] = cases["model_y3"] == cases["gt_y3"]
+    cases["after_strict"] = cases["physician_y3"].where(cases["edited"], cases["model_y3"])
+    cases["strict_ok"] = cases["after_strict"] == cases["gt_y3"]
+    promoted = pd.Series(
+        [
+            bool(edited and gold and (judgments.get(f"{text}||{gold}") or {}).get("match"))
+            for text, gold, edited in zip(cases["physician_top1"], cases["gt_y16"], cases["edited"])
+        ],
+        index=cases.index,
+    )
+    cases["lenient_ok"] = cases["strict_ok"] | promoted
+
+    rows = cases.to_dict("records")
+    model_top3, phys_top3 = [], []
+    for r in rows:
+        gold = r["gt_y3"]
+        m3 = any(to_y3(_blank(r[f"diag_{i}_name"])) == gold for i in (1, 2, 3))
+        p3 = any(to_y3(slot_text(r, i)) == gold for i in (1, 2, 3))
         model_top3.append(m3)
         phys_top3.append(p3 if r["edited"] else m3)
     cases["model_top3_ok"] = model_top3

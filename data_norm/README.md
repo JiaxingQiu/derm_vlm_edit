@@ -18,6 +18,8 @@ rule-based normalizer (72 substring → class rules).  Design choices:
 - **Lenient scoring.** When the rule-based `y16` disagrees with MIDAS
   pathology, GPT-4o decides whether the free text is a clinically reasonable
   name for the pathology class (`soft_normalize.ipynb`).
+- **y3.** The same y16 label collapses through `Y16_TO_Y3` into malignant,
+  benign, or other. Unmapped text stays unscored.
 
 ## Files
 
@@ -27,7 +29,8 @@ rule-based normalizer (72 substring → class rules).  Design choices:
 | `gt.py` | Load MIDAS ground-truth `y16` keyed by `case_id` |
 | `llm_judge.py` | GPT-4o judge: does the free text match the pathology category? |
 | `tokens.py` | Azure OpenAI credentials (gitignored — create locally) |
-| `annotator_accuracy.ipynb` | Strict and lenient accuracy of corrections vs MIDAS |
+| `annotator_accuracy.ipynb` | Strict and lenient accuracy of corrections vs MIDAS y16 |
+| `annotator_accuracy_y3.ipynb` | Same tables on MIDAS y3 (malignant / benign / other) |
 | `extract.py` | Physician top-1 from `diagnosis_order` and the ranked slot |
 | `utils.py` | Scores that top-1 against MIDAS and builds the accuracy tables |
 

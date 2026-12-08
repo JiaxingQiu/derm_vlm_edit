@@ -3,8 +3,8 @@
 
 Mirrors the notebook pipeline (run.ipynb) for use in sbatch jobs::
 
-    python -m unpredemb.run --encoder panderm --objective byol
-    python -m unpredemb.run --encoder dinov2  --n-views 30 --epochs 30
+    python -m edit_encoder.unlearn.run --encoder panderm --objective byol
+    python -m edit_encoder.unlearn.run --encoder dinov2  --n-views 30 --epochs 30
 """
 
 from __future__ import annotations
@@ -13,15 +13,15 @@ import argparse
 import sys
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parent.parent
+REPO = Path(__file__).resolve().parents[2]
 if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
 
 import torch
 
-from unpredemb.eval import evaluate
-from unpredemb.train import TrainConfig, train
-from unpredemb.views import ViewConfig
+from edit_encoder.unlearn.eval import evaluate
+from edit_encoder.unlearn.train import TrainConfig, train
+from edit_encoder.unlearn.views import ViewConfig
 
 
 def main():

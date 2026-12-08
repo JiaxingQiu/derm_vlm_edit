@@ -5,8 +5,8 @@ The same images are scored both times. Training and validation images are left o
 Default is every remaining dermoscopy image; ``--subsample N`` draws a
 fixed-seed, diagnosis-stratified subset.
 
-    python -m unpredemb.eval --encoder dinov2 --objective byol
-    python -m unpredemb.eval --encoder dinov2 --objective byol --subsample 200
+    python -m edit_encoder.unlearn.eval --encoder dinov2 --objective byol
+    python -m edit_encoder.unlearn.eval --encoder dinov2 --objective byol --subsample 200
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-_REPO = Path(__file__).resolve().parents[1]
+_REPO = Path(__file__).resolve().parents[2]
 if str(_REPO) not in sys.path:
     sys.path.insert(0, str(_REPO))
 _VIZ = _REPO / "viz"
@@ -30,9 +30,10 @@ from utils.cases import cases
 
 from reasonedit.encoders.images import load_rgb
 
-from unpredemb.encoder import UnpredEmbEncoder, checkpoint_file
-from unpredemb.objectives import canonical_objective
-from unpredemb.train import N_TRAIN, N_VAL, _device, training_ids
+from edit_encoder.shared.eval import diagnosis_consistency
+from edit_encoder.unlearn.encoder import UnpredEmbEncoder, checkpoint_file
+from edit_encoder.unlearn.objectives import canonical_objective
+from edit_encoder.unlearn.train import N_TRAIN, N_VAL, _device, training_ids
 
 RESULTS = Path(__file__).resolve().parent / "results"
 _KS = (5, 10, 20)
@@ -88,39 +89,8 @@ def evaluate(
     return report
 
 
-def diagnosis_consistency(
-    embeddings: np.ndarray,
-    labels: np.ndarray,
-    ks: tuple[int, ...] = _KS,
-) -> dict:
-    """Macro-averaged share of L2 neighbors with the query's diagnosis.
 
-    The query itself is not a neighbor. Each diagnosis contributes equally.
-    """
-    if len(embeddings) != len(labels):
-        raise ValueError("embeddings and labels must have the same length")
-    if len(labels) < 2:
-        raise ValueError("need at least two images")
-    distances = _l2(embeddings)
-    np.fill_diagonal(distances, np.inf)
-    diagnoses = sorted(set(labels.tolist()))
-    scores = {}
-    farthest = len(labels) - 1
-    for k in ks:
-        take = min(int(k), farthest)
-        purity = np.empty(len(labels), dtype=np.float64)
-        for i in range(len(labels)):
-            neighbors = np.argpartition(distances[i], take - 1)[:take]
-            purity[i] = np.mean(labels[neighbors] == labels[i])
-        per_class = {
-            diagnosis: float(purity[labels == diagnosis].mean())
-            for diagnosis in diagnoses
-        }
-        scores[str(k)] = {
-            "macro": float(np.mean(list(per_class.values()))),
-            "per_class": per_class,
-        }
-    return scores
+# diagnosis_consistency() is imported from edit_encoder.shared.eval
 
 
 def _queries(subsample: int, seed: int, n_train: int, n_val: int):
@@ -167,13 +137,6 @@ def _encode(model: UnpredEmbEncoder, paths: list[str], batch_size: int) -> np.nd
         print(f"[unpredemb] {done}/{len(paths)}", flush=True)
     return np.concatenate(rows, axis=0)
 
-
-def _l2(embeddings: np.ndarray) -> np.ndarray:
-    x = np.asarray(embeddings, dtype=np.float32)
-    square = np.sum(x * x, axis=1, keepdims=True)
-    dist = square + square.T - 2 * (x @ x.T)
-    np.maximum(dist, 0, out=dist)
-    return np.sqrt(dist)
 
 
 def _print(report: dict, ks: tuple[int, ...]) -> None:

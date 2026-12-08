@@ -1,5 +1,5 @@
 #!/bin/bash
-#SBATCH --job-name=unpredemb
+#SBATCH --job-name=learn_y
 #SBATCH -p gpu
 #SBATCH --gres=gpu:1
 #SBATCH --cpus-per-task=4
@@ -10,25 +10,22 @@
 #SBATCH --output=log/slurm-%x-%j.out
 #SBATCH --error=log/slurm-%x-%j.err
 
-# Train an UnpredEmb LoRA adapter and evaluate kNN diagnosis consistency.
+# Train a diagnosis InfoNCE LoRA and cache embeddings for the viz.
 #
-#   cd jobs/unpredemb
+#   cd jobs/learn_y && mkdir -p log
 #   sbatch run.sbatch
 #   sbatch run.sbatch --encoder dinov2
-#   sbatch run.sbatch --encoder biomedclip --n-views 30 --epochs 30
 
 set -euo pipefail
 
-# Parse --encoder from args for the job name
-_ENC="panderm"; _OBJ="byol"
+_ENC="panderm"
 _ARGS=("$@")
 for (( i=0; i<${#_ARGS[@]}; i++ )); do
     case "${_ARGS[i]}" in
-        --encoder)   _ENC="${_ARGS[i+1]}" ;;
-        --objective) _OBJ="${_ARGS[i+1]}" ;;
+        --encoder) _ENC="${_ARGS[i+1]}" ;;
     esac
 done
-scontrol update JobId="$SLURM_JOB_ID" JobName="unpredemb_${_ENC}_${_OBJ}" 2>/dev/null || true
+scontrol update JobId="$SLURM_JOB_ID" JobName="learn_y_${_ENC}" 2>/dev/null || true
 
 module purge
 module load cuda/12.8.0
@@ -40,4 +37,4 @@ nvidia-smi || true
 export OMP_NUM_THREADS=${SLURM_CPUS_PER_TASK:-1}
 
 cd /scratch/jq2uw/MME/derm_vlm_edit
-python -m unpredemb.run "$@"
+python -m edit_encoder.learn_y.run "$@"

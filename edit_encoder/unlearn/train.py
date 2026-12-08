@@ -1,6 +1,6 @@
 """Train a last-block LoRA so altered views of one image embed together.
 
-    python -m unpredemb.train --encoder dinov2 --objective byol
+    python -m edit_encoder.unlearn.train --encoder dinov2 --objective byol
 
 The base encoder stays frozen. The checkpoint is the adapter only.
 """
@@ -18,17 +18,17 @@ from pathlib import Path
 import numpy as np
 import torch
 
-_REPO = Path(__file__).resolve().parents[1]
+_REPO = Path(__file__).resolve().parents[2]
 if str(_REPO) not in sys.path:
     sys.path.insert(0, str(_REPO))
 
 from reasonedit.encoders import get_image_encoder
 from reasonedit.encoders.images import load_rgb
 
-from unpredemb.encoder import checkpoint_file, embed, vision_module
-from unpredemb.lora import adapter_parameters, attach, save, set_target_mode, update_target
-from unpredemb.objectives import canonical_objective, get_objective
-from unpredemb.views import ViewConfig, make_views
+from edit_encoder.unlearn.encoder import checkpoint_file, embed, vision_module
+from edit_encoder.shared.lora import adapter_parameters, attach, save, set_target_mode, update_target
+from edit_encoder.unlearn.objectives import canonical_objective, get_objective
+from edit_encoder.unlearn.views import ViewConfig, make_views
 
 N_TRAIN = 100
 N_VAL = 50

@@ -53,7 +53,22 @@ def embed(df, encoder: str, *, batch_size: int = 8, device: str | None = None) -
 
 
 ENCODERS = ("panderm", "biomedclip", "dinov2")
-# A trained UnpredEmb adapter is an extra name, for example "unpredemb-dinov2-byol".
+# A trained adapter is an extra name, for example "learny-panderm-infonce".
+
+
+def encoder_names() -> tuple[str, ...]:
+    """Base encoders plus any edited encoder that already has cached embeddings."""
+    extra = []
+    try:
+        from edit_encoder.shared.cache import cached_names
+        extra = cached_names()
+    except Exception:
+        extra = []
+    names = list(ENCODERS)
+    for name in extra:
+        if name not in names:
+            names.append(name)
+    return tuple(names)
 
 
 def load(df, encoder: str):
@@ -91,14 +106,30 @@ def _cache(encoder: str, mode: str):
 
 def _slice(encoder: str, mode: str, ids: list[str]):
     path = _cache(encoder, mode)
-    if not path.exists():
-        return None
-    blob = np.load(path, allow_pickle=False)
-    saved = [str(case_id) for case_id in blob["case_id"]]
+    if path.exists():
+        blob = np.load(path, allow_pickle=False)
+        saved = [str(case_id) for case_id in blob["case_id"]]
+        encoded = np.asarray(blob["X"], dtype=np.float32)
+    else:
+        loaded = _edited(encoder, mode)
+        if loaded is None:
+            return None
+        encoded, saved_ids = loaded
+        saved = [str(case_id) for case_id in saved_ids]
+        encoded = np.asarray(encoded, dtype=np.float32)
     position = {case_id: i for i, case_id in enumerate(saved)}
     if any(case_id not in position for case_id in ids):
         return None
-    return np.asarray(blob["X"], dtype=np.float32)[[position[case_id] for case_id in ids]]
+    return encoded[[position[case_id] for case_id in ids]]
+
+
+def _edited(encoder: str, mode: str):
+    """Embeddings written by an edit_encoder run, or None."""
+    try:
+        from edit_encoder.shared.cache import load_embeddings
+    except Exception:
+        return None
+    return load_embeddings(encoder, mode)
 
 
 def _save(encoder: str, mode: str, ids: list[str], encoded: np.ndarray):

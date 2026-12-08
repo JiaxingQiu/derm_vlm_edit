@@ -91,11 +91,29 @@ def _unpredemb_spec(name: str):
     )
 
 
+def _learny_spec(name: str):
+    """``learny-panderm-infonce`` -> base. None when it is not one."""
+    key = name.lower().strip()
+    prefix, suffix = "learny-", "-infonce"
+    if not (key.startswith(prefix) and key.endswith(suffix)):
+        return None
+    base = key[len(prefix):-len(suffix)]
+    if base not in _UNPREDEMB_BASES:
+        raise ValueError(
+            f"Unknown image encoder {name!r}. Available: {sorted(_IMAGE) + _unpredemb_names()}"
+        )
+    return {"base": base, "objective": "infonce"}
+
+
 def get_image_encoder(name: str, device="cpu", **kwargs) -> ImageEncoder:
     """Create an image encoder by short name. Unknown kwargs are ignored."""
+    learny = _learny_spec(name)
+    if learny is not None:
+        from edit_encoder.learn_y.encoder import LearnYEncoder
+        return _construct(LearnYEncoder, learny, device, kwargs)
     spec = _unpredemb_spec(name)
     if spec is not None:
-        from unpredemb.encoder import UnpredEmbEncoder
+        from edit_encoder.unlearn.encoder import UnpredEmbEncoder
         return _construct(UnpredEmbEncoder, spec, device, kwargs)
     try:
         cls, defaults = _lookup(_IMAGE, name, "image")

@@ -38,6 +38,30 @@ CANON_Y16 = [
     "Unknown",
 ]
 
+# MIDAS y3 is a fixed collapse of y16, observed one-to-one on lesions with a
+# single y16 label. "other" is a real class, not a fallback for unknown text.
+CANON_Y3 = ("malignant", "benign", "other")
+Y16_TO_Y3 = {
+    "Basal Cell Carcinoma": "malignant",
+    "Squamous Cell Carcinoma": "malignant",
+    "Squamous Cell Carcinoma In Situ": "malignant",
+    "Actinic Keratosis": "malignant",
+    "Melanoma": "malignant",
+    "Other Malignant": "malignant",
+    "Melanocytic Nevus": "benign",
+    "Seborrheic Keratosis": "benign",
+    "Dermatofibroma": "benign",
+    "Hemangioma": "benign",
+    "Fibrous Papule": "benign",
+    "Other Benign": "benign",
+    "Non-neoplastic": "other",
+    "Melanocytic Lesion": "other",
+    "Melanocytic Tumor": "other",
+    "Unknown": "other",
+}
+assert set(Y16_TO_Y3) == set(CANON_Y16)
+assert set(Y16_TO_Y3.values()) <= set(CANON_Y3)
+
 # Case-insensitive exact lookup — guarantees canonical y16 names always round-trip.
 _Y16_EXACT = {label.lower(): label for label in CANON_Y16}
 
@@ -228,6 +252,12 @@ def normalize(raw: str) -> NormDx:
 def to_y16(raw: str) -> Optional[str]:
     """Map free text to a y16 label.  Shortcut for ``normalize(raw).y16``."""
     return normalize(raw).y16
+
+
+def to_y3(raw: str) -> Optional[str]:
+    """Map free text to y3 by collapsing its y16 label. None if y16 is unknown."""
+    label = to_y16(raw)
+    return Y16_TO_Y3.get(label) if label else None
 
 
 def match_y16(pred_text: str, target_y16: str) -> bool:

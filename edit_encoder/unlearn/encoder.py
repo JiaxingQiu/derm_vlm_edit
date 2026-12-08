@@ -15,7 +15,7 @@ import torch
 import torch.nn as nn
 from PIL import Image
 
-_REPO = Path(__file__).resolve().parents[1]
+_REPO = Path(__file__).resolve().parents[2]
 if str(_REPO) not in sys.path:
     sys.path.insert(0, str(_REPO))
 
@@ -25,8 +25,8 @@ from reasonedit.encoders.biomedclip import BiomedCLIPEncoder
 from reasonedit.encoders.dinov2 import DINOv2Encoder
 from reasonedit.encoders.panderm import PanDermEncoder
 
-from unpredemb.lora import attach, load_weights, read_checkpoint, set_alpha
-from unpredemb.objectives import canonical_objective
+from edit_encoder.shared.lora import attach, load_weights, read_checkpoint, set_alpha
+from edit_encoder.unlearn.objectives import canonical_objective
 
 CHECKPOINTS = Path(__file__).resolve().parent / "ckpts"
 _BASES = {
@@ -71,7 +71,7 @@ class UnpredEmbEncoder(ImageEncoder):
         if not path.is_file():
             raise FileNotFoundError(
                 f"No UnpredEmb checkpoint at {path}. "
-                f"python -m unpredemb.train --encoder {self._base_name} --objective {self._objective}"
+                f"python -m edit_encoder.unlearn.train --encoder {self._base_name} --objective {self._objective}"
             )
         blob = read_checkpoint(path)
         if blob.get("base") != self._base_name or blob.get("objective") != self._objective:

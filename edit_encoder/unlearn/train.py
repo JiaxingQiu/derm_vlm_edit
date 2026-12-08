@@ -55,22 +55,44 @@ class TrainConfig:
 
 
 def split_paths(n_train: int = N_TRAIN, n_val: int = N_VAL, seed: int = 42) -> tuple[list[Path], list[Path]]:
-    """Fixed draw from the MIDAS dermoscopy images. The rest are for kNN eval."""
+    """Train and val paths from the shared y16 60/20/20 split.
+
+    ``n_train`` and ``n_val`` are accepted so older commands still run.
+    They do not change the split.
+    """
+    del n_train, n_val
+    from edit_encoder.shared.split import get_split
+
+    split = get_split(seed)
     frame = _dscope()
-    need = int(n_train) + int(n_val)
-    if need > len(frame):
-        raise ValueError(f"Asked for {need} images, but only {len(frame)} dermoscopy images are on disk")
-    pick = np.random.default_rng(seed).choice(len(frame), size=need, replace=False)
-    chosen = frame.iloc[pick]
-    train = [Path(path) for path in chosen["path"].iloc[: int(n_train)]]
-    val = [Path(path) for path in chosen["path"].iloc[int(n_train):]]
-    return train, val
+    by_id = {}
+    for path, case_id in zip(frame["path"], frame["case_id"].astype(str)):
+        by_id[str(case_id)] = Path(path)
+        by_id[Path(path).stem] = Path(path)
+    return _take(split["train"], by_id), _take(split["val"], by_id)
+
+
+def test_ids(seed: int = 42) -> set[str]:
+    """Case ids in the shared test split. This is the kNN eval set."""
+    from edit_encoder.shared.split import get_split
+
+    return set(get_split(seed)["test"])
 
 
 def training_ids(n_train: int = N_TRAIN, n_val: int = N_VAL, seed: int = 42) -> set[str]:
     """Case ids used to train or validate. Both are excluded from kNN eval."""
-    train, val = split_paths(n_train, n_val, seed)
-    return {path.stem for path in (*train, *val)}
+    del n_train, n_val
+    from edit_encoder.shared.split import get_split
+
+    split = get_split(seed)
+    return set(split["train"]) | set(split["val"])
+
+
+def _take(ids: list[str], by_id: dict[str, Path]) -> list[Path]:
+    missing = [case_id for case_id in ids if case_id not in by_id]
+    if missing:
+        raise FileNotFoundError(f"{len(missing)} split ids are not on disk, first: {missing[0]}")
+    return [by_id[case_id] for case_id in ids]
 
 
 def train(config: TrainConfig) -> Path:

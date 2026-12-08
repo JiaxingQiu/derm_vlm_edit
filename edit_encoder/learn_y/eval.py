@@ -29,7 +29,8 @@ from reasonedit.encoders.images import load_rgb
 from edit_encoder.learn_y.encoder import LearnYEncoder, checkpoint_file, encoder_name
 from edit_encoder.shared.cache import save_embeddings
 from edit_encoder.shared.eval import diagnosis_consistency
-from edit_encoder.unlearn.train import N_TRAIN, N_VAL, _device, training_ids
+from edit_encoder.shared.split import get_split
+from edit_encoder.unlearn.train import N_TRAIN, N_VAL, _device
 
 _KS = (5, 10, 20)
 
@@ -54,10 +55,11 @@ def evaluate(
     print(f"[learn_y] encoding {len(frame)} images")
     embeddings = _encode(model, frame["path"].tolist(), batch_size=batch_size)
     labels = frame["y16"].astype(str).to_numpy()
-    held = training_ids(n_train, n_val, seed)
+    del n_train, n_val
+    test = set(get_split(seed)["test"])
     stems = frame["case_id"].astype(str)
     paths = frame["path"].map(lambda item: Path(item).stem)
-    keep = (~stems.isin(held) & ~paths.isin(held) & (frame["y16"].astype(str) != "unknown")).to_numpy()
+    keep = (stems.isin(test) | paths.isin(test)).to_numpy()
     report = {
         "encoder": encoder,
         "name": encoder_name(encoder),

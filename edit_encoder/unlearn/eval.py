@@ -33,7 +33,7 @@ from reasonedit.encoders.images import load_rgb
 from edit_encoder.shared.eval import diagnosis_consistency
 from edit_encoder.unlearn.encoder import UnpredEmbEncoder, checkpoint_file
 from edit_encoder.unlearn.objectives import canonical_objective
-from edit_encoder.unlearn.train import N_TRAIN, N_VAL, _device, training_ids
+from edit_encoder.unlearn.train import N_TRAIN, N_VAL, _device, test_ids
 
 RESULTS = Path(__file__).resolve().parent / "results"
 _KS = (5, 10, 20)
@@ -94,15 +94,12 @@ def evaluate(
 
 
 def _queries(subsample: int, seed: int, n_train: int, n_val: int):
+    del n_train, n_val
     frame = cases("dscope")
-    held_out = training_ids(n_train, n_val, seed)
+    held_out = test_ids(seed)
     stems = frame["case_id"].astype(str)
     paths = frame["path"].map(lambda path: Path(path).stem)
-    frame = frame.loc[~stems.isin(held_out) & ~paths.isin(held_out)].copy()
-    unknown = frame["y16"].astype(str) == "unknown"
-    if unknown.any():
-        print(f"[unpredemb] dropping {int(unknown.sum())} images with unknown diagnosis")
-        frame = frame.loc[~unknown].copy()
+    frame = frame.loc[stems.isin(held_out) | paths.isin(held_out)].copy()
     frame = _subsample(frame, subsample, seed)
     frame = frame.sort_values("case_id").reset_index(drop=True)
     print(f"[unpredemb] {len(frame)} eval images, {frame['y16'].nunique()} diagnoses")

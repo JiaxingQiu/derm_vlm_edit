@@ -18,6 +18,7 @@ retrieval aligns with diagnosis. Measured by **KNN diagnosis consistency**
 
 - `shared/lora.py` — LoRA on last transformer block
 - `shared/eval.py` — KNN diagnosis consistency metric
+- `shared/split.py` — one y16-stratified split: 60% train, 20% val, 20% test
 
 ---
 

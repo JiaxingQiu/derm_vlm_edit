@@ -32,7 +32,8 @@ from reasonedit.encoders.images import load_rgb
 from edit_encoder.learn_y.encoder import checkpoint_file, embed, vision_module
 from edit_encoder.learn_y.objectives import DiagnosisInfoNCE
 from edit_encoder.shared.lora import adapter_parameters, attach, save
-from edit_encoder.unlearn.train import N_TRAIN, N_VAL, _device, _seed, split_paths
+from edit_encoder.shared.split import describe, get_split
+from edit_encoder.unlearn.train import N_TRAIN, N_VAL, _device, _seed
 
 
 @dataclass
@@ -63,8 +64,12 @@ def train(config: TrainConfig) -> Path:
         return destination
 
     frame = _known(cases("dscope"))
-    labels = sorted(frame["y16"].astype(str).unique())
-    train_rows, val_rows = _split(frame, config.n_train, config.n_val, config.seed)
+    split = get_split(config.seed)
+    print("[learn_y] shared split\n" + describe(split), flush=True)
+    train_rows, val_rows = _rows(frame, split["train"]), _rows(frame, split["val"])
+    if len(train_rows) < 2:
+        raise RuntimeError(f"Only {len(train_rows)} labeled training images")
+    labels = sorted({str(row["y16"]) for row in train_rows})
     encoder = get_image_encoder(config.encoder, device=device, pool=config.pool)
     encoder._load()
     _freeze(encoder._model)
@@ -114,15 +119,15 @@ def _known(frame):
     return frame.loc[known].reset_index(drop=True)
 
 
-def _split(frame, n_train: int, n_val: int, seed: int):
-    """Same image ids as unlearn. Rows with an unknown diagnosis are dropped."""
-    train_paths, val_paths = split_paths(n_train, n_val, seed)
-    by_stem = {Path(row["path"]).stem: row for row in frame.to_dict("records")}
-    train_rows = [by_stem[path.stem] for path in train_paths if path.stem in by_stem]
-    val_rows = [by_stem[path.stem] for path in val_paths if path.stem in by_stem]
-    if len(train_rows) < 2:
-        raise RuntimeError(f"Only {len(train_rows)} labeled training images")
-    return train_rows, val_rows
+def _rows(frame, ids: list[str]) -> list[dict]:
+    by_id = {}
+    for row in frame.to_dict("records"):
+        by_id[str(row["case_id"])] = row
+        by_id[Path(row["path"]).stem] = row
+    missing = [case_id for case_id in ids if case_id not in by_id]
+    if missing:
+        raise FileNotFoundError(f"{len(missing)} split ids have no labeled image, first: {missing[0]}")
+    return [by_id[case_id] for case_id in ids]
 
 
 def _mean_loss(encoder, objective, rows, config, *, optimizer) -> float:
@@ -168,6 +173,7 @@ def _print_row(history: dict, *, improved: bool) -> None:
 
 def _save_history(checkpoint: Path, history: dict) -> None:
     path = checkpoint.with_name("history.json")
+    path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(history, indent=2))
 
 

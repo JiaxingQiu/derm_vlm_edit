@@ -1,0 +1,151 @@
+"""VLM client wrappers — GPT-5.4 and Claude Opus 4.8 via Azure.
+
+Reuses the base64 encoding and client patterns from derm_vlms.
+Requires tokens.py in this folder or on sys.path.
+"""
+
+from __future__ import annotations
+
+import base64
+import sys
+from io import BytesIO
+from pathlib import Path
+
+from PIL import Image
+
+_REPO = Path(__file__).resolve().parents[3]
+_DERM_VLMS = _REPO.parent / "derm_vlms"
+if str(_DERM_VLMS) not in sys.path:
+    sys.path.insert(0, str(_DERM_VLMS))
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+
+
+def _image_b64(image: Image.Image, max_side: int = 2048, quality: int = 90) -> str:
+    if max(image.size) > max_side:
+        image = image.copy()
+        image.thumbnail((max_side, max_side), Image.LANCZOS)
+    buf = BytesIO()
+    image.save(buf, format="JPEG", quality=quality)
+    return base64.b64encode(buf.getvalue()).decode("utf-8")
+
+
+def _data_url(image: Image.Image) -> str:
+    return f"data:image/jpeg;base64,{_image_b64(image)}"
+
+
+# ---------------------------------------------------------------------------
+# GPT-5.4
+# ---------------------------------------------------------------------------
+
+def gpt54_client():
+    from tokens import AZURE_GPT54_API_KEY, AZURE_GPT54_ENDPOINT
+    from openai import AzureOpenAI
+
+    return AzureOpenAI(
+        api_version="2024-12-01-preview",
+        azure_endpoint=AZURE_GPT54_ENDPOINT,
+        api_key=AZURE_GPT54_API_KEY,
+    )
+
+
+def gpt54_query(client, image: Image.Image, system: str, prompt: str, max_tokens: int = 256) -> str:
+    from tokens import AZURE_GPT54_DEPLOYMENT
+
+    resp = client.chat.completions.create(
+        model=AZURE_GPT54_DEPLOYMENT,
+        messages=[
+            {"role": "system", "content": system},
+            {
+                "role": "user",
+                "content": [
+                    {"type": "image_url", "image_url": {"url": _data_url(image), "detail": "high"}},
+                    {"type": "text", "text": prompt},
+                ],
+            },
+        ],
+        max_completion_tokens=max_tokens,
+    )
+    return resp.choices[0].message.content
+
+
+# ---------------------------------------------------------------------------
+# Claude Opus 4.8
+# ---------------------------------------------------------------------------
+
+def opus48_client():
+    from tokens import AZURE_ANTHROPIC_API_KEY, AZURE_ANTHROPIC_ENDPOINT
+    from anthropic import AnthropicFoundry
+
+    return AnthropicFoundry(
+        api_key=AZURE_ANTHROPIC_API_KEY,
+        base_url=AZURE_ANTHROPIC_ENDPOINT,
+    )
+
+
+def opus48_query(client, image: Image.Image, system: str, prompt: str, max_tokens: int = 256) -> str:
+    from tokens import AZURE_CLAUDE_OPUS48_DEPLOYMENT
+
+    msg = client.messages.create(
+        model=AZURE_CLAUDE_OPUS48_DEPLOYMENT,
+        system=system,
+        messages=[
+            {
+                "role": "user",
+                "content": [
+                    {
+                        "type": "image",
+                        "source": {"type": "base64", "media_type": "image/jpeg", "data": _image_b64(image)},
+                    },
+                    {"type": "text", "text": prompt},
+                ],
+            },
+        ],
+        max_tokens=max_tokens,
+    )
+    return msg.content[0].text
+
+
+# ---------------------------------------------------------------------------
+# GPT-5.3 (cheaper backup / third vote)
+# ---------------------------------------------------------------------------
+
+def gpt53_client():
+    from tokens import AZURE_GPT53_API_KEY
+    from openai import AzureOpenAI
+
+    return AzureOpenAI(
+        api_version="2024-12-01-preview",
+        azure_endpoint="https://sa-qd-mlsj68kc-eastus2.cognitiveservices.azure.com/",
+        api_key=AZURE_GPT53_API_KEY,
+    )
+
+
+def gpt53_query(client, image: Image.Image, system: str, prompt: str, max_tokens: int = 256) -> str:
+    resp = client.chat.completions.create(
+        model="gpt-5.3-chat",
+        messages=[
+            {"role": "system", "content": system},
+            {
+                "role": "user",
+                "content": [
+                    {"type": "image_url", "image_url": {"url": _data_url(image), "detail": "high"}},
+                    {"type": "text", "text": prompt},
+                ],
+            },
+        ],
+        max_completion_tokens=max_tokens,
+    )
+    return resp.choices[0].message.content
+
+
+# ---------------------------------------------------------------------------
+# Registry
+# ---------------------------------------------------------------------------
+
+MODELS = {
+    "gpt54": (gpt54_client, gpt54_query),
+    "opus48": (opus48_client, opus48_query),
+    "gpt53": (gpt53_client, gpt53_query),
+}

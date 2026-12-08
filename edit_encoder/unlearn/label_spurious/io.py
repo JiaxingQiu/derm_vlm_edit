@@ -1,0 +1,106 @@
+"""Shared image loading, score plots, and per-artifact CSV output."""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+from PIL import Image
+
+_REPO = Path(__file__).resolve().parents[3]
+_VIZ = _REPO / "viz"
+RESULTS = Path(__file__).resolve().parent / "results"
+
+
+def load_cases() -> pd.DataFrame:
+    """All dermoscopy images joined to MIDAS metadata."""
+    if str(_VIZ) not in sys.path:
+        sys.path.insert(0, str(_VIZ))
+    from utils.cases import cases
+
+    return cases("dscope")
+
+
+def load_rgb(path: str, max_side: int) -> np.ndarray:
+    """RGB array resized so the long side is at most ``max_side``."""
+    with Image.open(path) as image:
+        image.draft("RGB", (max_side, max_side))
+        image = image.convert("RGB")
+        image.thumbnail((max_side, max_side), Image.BILINEAR)
+        return np.asarray(image)
+
+
+def save_scores(name: str, frame: pd.DataFrame) -> Path:
+    """Write one artifact table to ``results/{name}.csv``."""
+    RESULTS.mkdir(parents=True, exist_ok=True)
+    path = RESULTS / f"{name}.csv"
+    frame.to_csv(path, index=False)
+    print(f"[label] wrote {path} ({len(frame)} rows)")
+    return path
+
+
+def merge_labels() -> pd.DataFrame:
+    """Join every ``results/*.csv`` that has a ``case_id`` column."""
+    tables = []
+    for path in sorted(RESULTS.glob("*.csv")):
+        if path.stem.endswith("_raw") or path.name == "spurious_labels.csv":
+            continue
+        table = pd.read_csv(path)
+        if "case_id" not in table.columns:
+            continue
+        table["case_id"] = table["case_id"].astype(str)
+        tables.append(table)
+    if not tables:
+        return pd.DataFrame()
+    merged = tables[0]
+    for table in tables[1:]:
+        overlap = [column for column in table.columns if column != "case_id" and column in merged.columns]
+        table = table.drop(columns=overlap)
+        merged = merged.merge(table, on="case_id", how="outer")
+    out = RESULTS / "spurious_labels.csv"
+    merged.to_csv(out, index=False)
+    print(f"[label] wrote {out} ({len(merged)} rows, {merged.shape[1]} columns)")
+    return merged
+
+
+def plot_distribution(cases_frame: pd.DataFrame, scored: pd.DataFrame, score_col: str, k: int = 6) -> None:
+    """Histogram plus a grid of the lowest and highest scoring images."""
+    import matplotlib.pyplot as plt
+
+    values = scored[score_col].to_numpy(dtype=float)
+    quantiles = np.quantile(values, [0, 0.1, 0.25, 0.5, 0.75, 0.9, 1.0])
+    labels = ["min", "p10", "p25", "p50", "p75", "p90", "max"]
+    print("  ".join(f"{name}={value:.4f}" for name, value in zip(labels, quantiles)))
+
+    fig, ax = plt.subplots(figsize=(6, 3))
+    ax.hist(values, bins=40, color="#4c78a8")
+    ax.set_xlabel(score_col)
+    ax.set_ylabel("images")
+    fig.tight_layout()
+    plt.show()
+
+    merged = cases_frame[["case_id", "path"]].copy()
+    merged["case_id"] = merged["case_id"].astype(str)
+    scored = scored.copy()
+    scored["case_id"] = scored["case_id"].astype(str)
+    merged = merged.merge(scored, on="case_id").sort_values(score_col)
+    _grid(merged.head(k), score_col, "lowest")
+    _grid(merged.tail(k), score_col, "highest")
+
+
+def _grid(rows: pd.DataFrame, score_col: str, title: str) -> None:
+    import matplotlib.pyplot as plt
+
+    rows = rows.reset_index(drop=True)
+    fig, axes = plt.subplots(1, len(rows), figsize=(2.2 * len(rows), 2.6))
+    if len(rows) == 1:
+        axes = [axes]
+    for ax, row in zip(axes, rows.itertuples(index=False)):
+        ax.imshow(Image.open(row.path).convert("RGB").resize((256, 256)))
+        ax.set_title(f"{getattr(row, score_col):.3f}", fontsize=9)
+        ax.axis("off")
+    fig.suptitle(title, fontsize=11)
+    fig.tight_layout()
+    plt.show()

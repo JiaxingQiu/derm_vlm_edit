@@ -1,7 +1,8 @@
 """kNN diagnosis consistency on train / val / test, then cache embeddings.
 
-Encodes every dermoscopy image once. Evaluates kNN on each split separately
-so overfitting is visible in the metric.
+Encodes every dermoscopy image. ``top_k`` does not drop images here: the
+first table scores only the diagnoses used in training, and the second
+scores every known diagnosis. The cached file covers the full image table.
 
     python -m edit_encoder.learn_y.eval --encoder panderm --method last_block
 """
@@ -27,7 +28,6 @@ from utils.cases import cases
 from reasonedit.encoders.images import load_rgb
 
 from edit_encoder.learn_y.encoder import LearnYEncoder, checkpoint_file, encoder_name
-from edit_encoder.learn_y.train import filter_labels
 from edit_encoder.shared.cache import save_embeddings
 from edit_encoder.shared.eval import diagnosis_consistency
 from edit_encoder.shared.split import get_split
@@ -54,46 +54,58 @@ def evaluate(
     method = method.lower().strip()
     device = _device(device)
     path = Path(checkpoint) if checkpoint else checkpoint_file(encoder, method=method)
-    frame, _kept = filter_labels(cases("dscope"), top_k=top_k)
-    frame = frame.sort_values("case_id").reset_index(drop=True)
+    frame = cases("dscope").sort_values("case_id").reset_index(drop=True)
     del n_train, n_val
+    labels = frame["y16"].astype(str).to_numpy()
+    known = np.array([label.lower() != "unknown" for label in labels])
+    topk_names = _topk_names(frame.loc[known], top_k)
+    in_topk = np.isin(labels, topk_names) if topk_names is not None else known
 
-    # encode all images once
     model = LearnYEncoder(base=encoder, objective=method, checkpoint=path, alpha=1.0, device=device)
     print(f"[learn_y] encoding {len(frame)} images")
     embeddings = _encode(model, frame["path"].tolist(), batch_size=batch_size)
-    labels = frame["y16"].astype(str).to_numpy()
 
-    # split masks
     split = get_split(seed)
     stems = frame["case_id"].astype(str)
     paths_col = frame["path"].map(lambda item: Path(item).stem)
-    masks = {}
+    in_split = {}
     for part in ("train", "val", "test"):
         ids = set(split[part])
-        masks[part] = (stems.isin(ids) | paths_col.isin(ids)).to_numpy()
+        in_split[part] = (stems.isin(ids) | paths_col.isin(ids)).to_numpy()
 
-    # kNN on each split
-    after = {}
-    for part in ("train", "val", "test"):
-        keep = masks[part]
-        if keep.sum() > 0:
-            after[part] = diagnosis_consistency(embeddings[keep], labels[keep], ks)
+    all_masks = {part: in_split[part] & known for part in in_split}
+    top_masks = {part: in_split[part] & in_topk for part in in_split}
+    all_after = _score(embeddings, labels, all_masks, ks)
+    top_after = _score(embeddings, labels, top_masks, ks) if topk_names is not None else None
 
-    # original encoder on test for before/after comparison
-    before = _before(encoder, frame, masks["test"], labels, batch_size, ks, device)
+    orig = _encode_rows(encoder, frame, all_masks["test"], batch_size, device)
+    all_before = diagnosis_consistency(orig, labels[all_masks["test"]], ks)
+    top_before = None
+    if topk_names is not None:
+        among = in_topk[all_masks["test"]]
+        if int(among.sum()) > 1:
+            top_before = diagnosis_consistency(orig[among], labels[all_masks["test"]][among], ks)
 
+    focused_after = top_after if top_after is not None else all_after
+    focused_before = top_before if top_before is not None else all_before
     report = {
         "encoder": encoder,
         "name": encoder_name(encoder, method),
         "checkpoint": str(path),
         "seed": int(seed),
-        "after": after,
+        "top_k": None if top_k is None else int(top_k),
+        "before": focused_before,
+        "after": focused_after,
+        "all_before": all_before,
+        "all_after": all_after,
     }
-    if before is not None:
-        report["before"] = before
+    if top_before is not None:
+        report["topk_before"] = top_before
+        report["topk_after"] = top_after
 
-    _print(report, ks)
+    if topk_names is not None:
+        _print(report["name"], f"top {len(topk_names)}", top_after, top_before, ks)
+    _print(report["name"], "all", all_after, all_before, ks)
 
     if cache:
         folder = save_embeddings(
@@ -113,14 +125,29 @@ def evaluate(
     return report
 
 
-def _before(encoder, frame, keep, labels, batch_size, ks, device):
+def _topk_names(known, top_k: int | None):
+    """Diagnosis names the trainer kept, or None when every known diagnosis is used."""
+    if top_k is None:
+        return None
+    counts = known["y16"].astype(str).value_counts()
+    return counts.index[: int(top_k)].astype(str).tolist()
+
+
+def _score(embeddings, labels, masks, ks) -> dict:
+    scored = {}
+    for part, keep in masks.items():
+        if int(keep.sum()) > 1:
+            scored[part] = diagnosis_consistency(embeddings[keep], labels[keep], ks)
+    return scored
+
+
+def _encode_rows(encoder, frame, keep, batch_size, device):
     from reasonedit.encoders import get_image_encoder
 
     model = get_image_encoder(encoder, device=device)
     print(f"[learn_y] encoding test with the original {encoder}")
     paths = frame["path"].to_numpy()[keep].tolist()
-    embeddings = _encode(model, paths, batch_size=batch_size)
-    return diagnosis_consistency(embeddings, labels[keep], ks)
+    return _encode(model, paths, batch_size=batch_size)
 
 
 def _encode(model, paths: list[str], batch_size: int):
@@ -136,11 +163,8 @@ def _encode(model, paths: list[str], batch_size: int):
     return np.concatenate(rows, axis=0)
 
 
-def _print(report: dict, ks: tuple[int, ...]) -> None:
-    name = report["name"]
-    after = report["after"]
-    before = report.get("before")
-    print(f"\n[learn_y] {name}")
+def _print(name: str, scope: str, after: dict, before, ks: tuple[int, ...]) -> None:
+    print(f"\n[learn_y] {name}  {scope}")
     parts = [p for p in ("train", "val", "test") if p in after]
     header = f"{'k':>6}"
     if before:
@@ -169,7 +193,7 @@ def _parse():
     parser.add_argument("--ks", default="5,10,20")
     parser.add_argument("--device", default=None)
     parser.add_argument("--no-cache", action="store_true")
-    parser.add_argument("--top-k", type=int, default=None, help="keep only the top-K most prevalent diagnoses")
+    parser.add_argument("--top-k", type=int, default=None, help="first kNN table uses the top-K training diagnoses; embeddings cover every image")
     args = parser.parse_args()
     ks = tuple(int(part) for part in args.ks.split(",") if part.strip())
     return evaluate(

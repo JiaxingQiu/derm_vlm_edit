@@ -315,33 +315,40 @@ def _retrieval_table(encoder: str, mode: str, df, encoded):
         counts = pd.Series(labels[known]).value_counts()
         topk_names = counts.index[:int(top_k)].tolist()
 
-    tables = []
-
-    # pretrained base tables (left side)
+    # 2-col grid: top row = pretrained, bottom row = tuned.
+    # Order: [base-topk, base-all, cur-topk, cur-all] so the grid fills
+    # (0,0)=base-topk  (0,1)=base-all
+    # (1,0)=cur-topk   (1,1)=cur-all
+    # Bold pairs: (0,2) for topk and (1,3) for all.
+    base_encoded = None
     if base is not None:
         from utils.embed import load as _load_embed
         base_encoded = _load_embed(df, base)
-        if base_encoded is not None:
-            if topk_names is not None:
-                in_topk = np.isin(labels, topk_names)
-                t = _score_all(base_encoded, labels, known & in_topk,
-                               f"{base} (pretrained) · top {top_k}")
-                if t:
-                    tables.append(t)
-            t = _score_all(base_encoded, labels, known, f"{base} (pretrained)")
-            if t:
-                tables.append(t)
 
-    # current encoder tables (right side)
+    base_tables = []
+    cur_tables = []
+
     if topk_names is not None:
         in_topk = np.isin(labels, topk_names)
+        if base_encoded is not None:
+            t = _score_all(base_encoded, labels, known & in_topk,
+                           f"{base} (pretrained) · top {top_k}")
+            if t:
+                base_tables.append(t)
         t = _score_all(encoded, labels, known & in_topk,
                        f"{encoder} · top {top_k}")
         if t:
-            tables.append(t)
+            cur_tables.append(t)
+
+    if base_encoded is not None:
+        t = _score_all(base_encoded, labels, known, f"{base} (pretrained)")
+        if t:
+            base_tables.append(t)
     t = _score_all(encoded, labels, known, encoder)
     if t:
-        tables.append(t)
+        cur_tables.append(t)
+
+    tables = base_tables + cur_tables
 
     return {"tables": tables} if tables else None
 

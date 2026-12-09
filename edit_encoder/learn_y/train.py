@@ -29,6 +29,7 @@ from utils.cases import cases
 from reasonedit.encoders import get_image_encoder
 from reasonedit.encoders.images import load_rgb
 
+from edit_encoder.learn_y.augment import expand_embeddings, expand_images, normalize, partners_for
 from edit_encoder.learn_y.data import filter_labels
 from edit_encoder.learn_y.encoder import checkpoint_file, embed, vision_module
 from edit_encoder.learn_y.objectives import make_objective
@@ -56,6 +57,7 @@ class TrainConfig:
     overwrite: bool = False
     balanced: bool = False
     top_k: int | None = None
+    aug: str | None = None
 
 
 def train(config: TrainConfig) -> Path:
@@ -63,7 +65,10 @@ def train(config: TrainConfig) -> Path:
     config.encoder = config.encoder.lower().strip()
     device = _device(config.device)
     method = f"lora{config.rank}"
-    destination = Path(config.checkpoint) if config.checkpoint else checkpoint_file(config.encoder, method=method, top_k=config.top_k, loss=config.loss)
+    config.aug = normalize(config.aug)
+    destination = Path(config.checkpoint) if config.checkpoint else checkpoint_file(
+        config.encoder, method=method, top_k=config.top_k, loss=config.loss, aug=config.aug,
+    )
     if destination.is_file() and not config.overwrite:
         print(f"[learn_y] using cached adapter {destination}")
         return destination
@@ -72,6 +77,7 @@ def train(config: TrainConfig) -> Path:
     split = get_split(config.seed)
     print("[learn_y] shared split\n" + describe(split), flush=True)
     train_rows, val_rows = _rows(frame, split["train"]), _rows(frame, split["val"])
+    partners = partners_for(config.aug, train_rows)
     if len(train_rows) < 2:
         raise RuntimeError(f"Only {len(train_rows)} labeled training images")
     encoder = get_image_encoder(config.encoder, device=device, pool=config.pool)
@@ -87,13 +93,14 @@ def train(config: TrainConfig) -> Path:
     print(
         f"[learn_y] {config.encoder} {config.loss}  diagnoses={len(labels)}  "
         f"train={len(train_rows)} val={len(val_rows)} batch={config.batch_size} device={device}"
+        + (f" aug={config.aug}" if config.aug else "")
     )
     history = {"epoch": [], "train": [], "val": [], "lr": []}
     best_val = float("inf")
     wait = 0
     for epoch in range(config.epochs):
         lr = optimizer.param_groups[0]["lr"]
-        train_loss = _mean_loss(encoder, objective, train_rows, config, optimizer=optimizer)
+        train_loss = _mean_loss(encoder, objective, train_rows, config, optimizer=optimizer, partners=partners)
         val_loss = _mean_loss(encoder, objective, val_rows, config, optimizer=None)
         history["epoch"].append(epoch + 1)
         history["train"].append(train_loss)
@@ -167,9 +174,10 @@ def _balanced_batches(rows, batch_size: int) -> list[list[dict]]:
     return batches
 
 
-def _mean_loss(encoder, objective, rows, config, *, optimizer) -> float:
+def _mean_loss(encoder, objective, rows, config, *, optimizer, partners=None) -> float:
     updating = optimizer is not None
     objective.train(updating)
+    aug = getattr(config, "aug", None) if updating else None
     if not rows:
         return float("nan")
     if updating and getattr(config, "balanced", False):
@@ -188,16 +196,21 @@ def _mean_loss(encoder, objective, rows, config, *, optimizer) -> float:
     for batch in batches:
         images = [load_rgb(row["path"]) for row in batch]
         labels = [str(row["y16"]) for row in batch]
+        paths = [row["path"] for row in batch]
+        if aug:
+            images, labels = expand_images(aug, images, labels, paths, partners)
         if updating:
             optimizer.zero_grad(set_to_none=True)
         with torch.set_grad_enabled(updating):
             online = embed(encoder, images, chunk=len(images))
+            if aug:
+                online, labels = expand_embeddings(aug, online, labels)
             loss = objective(online, labels)
         if updating:
             loss.backward()
             optimizer.step()
-        total += float(loss.detach()) * len(batch)
-        seen += len(batch)
+        total += float(loss.detach()) * len(labels)
+        seen += len(labels)
         for image in images:
             image.close()
     return total / seen
@@ -244,6 +257,7 @@ def _parse() -> TrainConfig:
     parser.add_argument("--overwrite", action="store_true")
     parser.add_argument("--balanced", action="store_true", help="class-balanced batch sampling")
     parser.add_argument("--top-k", type=int, default=None, help="keep only the top-K most prevalent diagnoses")
+    parser.add_argument("--aug", default=None, choices=["mixup", "interp_pixel"])
     args = parser.parse_args()
     return TrainConfig(
         encoder=args.encoder,
@@ -262,6 +276,7 @@ def _parse() -> TrainConfig:
         overwrite=args.overwrite,
         balanced=args.balanced,
         top_k=args.top_k,
+        aug=args.aug,
     )
 
 

@@ -26,6 +26,7 @@ from utils.cases import cases
 
 from reasonedit.encoders import get_image_encoder
 
+from edit_encoder.learn_y.augment import normalize, partners_for
 from edit_encoder.learn_y.encoder import checkpoint_file
 from edit_encoder.learn_y.objectives import make_objective
 from edit_encoder.learn_y.train import (
@@ -58,16 +59,20 @@ class BlockConfig:
     overwrite: bool = False
     balanced: bool = False
     top_k: int | None = None
+    aug: str | None = None
 
 
 def train_block(config: BlockConfig) -> Path:
     _seed(config.seed)
     config.encoder = config.encoder.lower().strip()
     device = _device(config.device)
+    config.aug = normalize(config.aug)
     dest = (
         Path(config.checkpoint)
         if config.checkpoint
-        else checkpoint_file(config.encoder, method="last_block", top_k=config.top_k, loss=config.loss)
+        else checkpoint_file(
+            config.encoder, method="last_block", top_k=config.top_k, loss=config.loss, aug=config.aug,
+        )
     )
     if dest.is_file() and not config.overwrite:
         print(f"[learn_y/last_block] using cached checkpoint {dest}")
@@ -78,6 +83,7 @@ def train_block(config: BlockConfig) -> Path:
     split = get_split(config.seed)
     print("[learn_y/last_block] shared split\n" + describe(split), flush=True)
     train_rows, val_rows = _rows(frame, split["train"]), _rows(frame, split["val"])
+    partners = partners_for(config.aug, train_rows)
     if len(train_rows) < 2:
         raise RuntimeError(f"Only {len(train_rows)} labelled training images")
 
@@ -100,6 +106,7 @@ def train_block(config: BlockConfig) -> Path:
         f"[learn_y/last_block] {config.encoder}  params={n_params:,}  "
         f"diagnoses={len(labels)}  train={len(train_rows)} val={len(val_rows)} "
         f"batch={config.batch_size} device={device}"
+        + (f" aug={config.aug}" if config.aug else "")
     )
     history: dict[str, list] = {"epoch": [], "train": [], "val": [], "lr": []}
     best_val = float("inf")
@@ -107,7 +114,7 @@ def train_block(config: BlockConfig) -> Path:
     for epoch in range(config.epochs):
         lr = optimizer.param_groups[0]["lr"]
         block.train()
-        train_loss = _mean_loss(encoder, objective, train_rows, config, optimizer=optimizer)
+        train_loss = _mean_loss(encoder, objective, train_rows, config, optimizer=optimizer, partners=partners)
         block.eval()
         val_loss = _mean_loss(encoder, objective, val_rows, config, optimizer=None)
         history["epoch"].append(epoch + 1)
@@ -171,6 +178,7 @@ def _parse() -> BlockConfig:
     parser.add_argument("--overwrite", action="store_true")
     parser.add_argument("--balanced", action="store_true", help="class-balanced batch sampling")
     parser.add_argument("--top-k", type=int, default=None, help="keep only the top-K most prevalent diagnoses")
+    parser.add_argument("--aug", default=None, choices=["mixup", "interp_pixel"])
     args = parser.parse_args()
     return BlockConfig(
         encoder=args.encoder,
@@ -186,6 +194,7 @@ def _parse() -> BlockConfig:
         overwrite=args.overwrite,
         balanced=args.balanced,
         top_k=args.top_k,
+        aug=args.aug,
     )
 
 

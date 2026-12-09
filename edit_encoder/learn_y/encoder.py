@@ -47,17 +47,31 @@ def _is_valid_method(method: str) -> bool:
     return method in _FIXED_METHODS or bool(re.fullmatch(r"lora\d+", method))
 
 
-def encoder_name(base: str, method: str = "lora8", top_k: int | None = None, loss: str | None = None) -> str:
+def encoder_name(
+    base: str,
+    method: str = "lora8",
+    top_k: int | None = None,
+    loss: str | None = None,
+    aug: str | None = None,
+) -> str:
     name = f"learny-{base.lower().strip()}-{method}"
     if loss is not None:
         name += f"-{loss.lower().strip()}"
     if top_k is not None:
         name += f"-top{int(top_k)}dx"
+    if aug:
+        name += f"-aug_{str(aug).lower().strip()}"
     return name
 
 
-def checkpoint_file(base: str, method: str = "lora8", top_k: int | None = None, loss: str | None = None) -> Path:
-    return run_dir("learn_y", encoder_name(base, method, top_k, loss)) / "adapter.pt"
+def checkpoint_file(
+    base: str,
+    method: str = "lora8",
+    top_k: int | None = None,
+    loss: str | None = None,
+    aug: str | None = None,
+) -> Path:
+    return run_dir("learn_y", encoder_name(base, method, top_k, loss, aug)) / "adapter.pt"
 
 
 class LearnYEncoder(ImageEncoder):
@@ -73,6 +87,7 @@ class LearnYEncoder(ImageEncoder):
         pool: str = "cls",
         top_k: int | None = None,
         loss: str | None = None,
+        aug: str | None = None,
     ):
         key = base.lower().strip()
         if key not in _BASES:
@@ -84,7 +99,10 @@ class LearnYEncoder(ImageEncoder):
         self._method = method
         self._top_k = None if top_k is None else int(top_k)
         self._loss = loss.lower().strip() if loss else None
-        self._checkpoint = Path(checkpoint) if checkpoint else checkpoint_file(key, method, self._top_k, self._loss)
+        self._aug = str(aug).lower().strip() if aug else None
+        self._checkpoint = Path(checkpoint) if checkpoint else checkpoint_file(
+            key, method, self._top_k, self._loss, self._aug,
+        )
         self._alpha = float(alpha)
         self._device = torch.device(device) if isinstance(device, str) else device
         self._pool = pool
@@ -147,7 +165,7 @@ class LearnYEncoder(ImageEncoder):
 
     @property
     def name(self) -> str:
-        return encoder_name(self._base_name, self._method, self._top_k, self._loss)
+        return encoder_name(self._base_name, self._method, self._top_k, self._loss, self._aug)
 
 
 def _load_block(module: nn.Module, tuned: dict, alpha: float) -> None:

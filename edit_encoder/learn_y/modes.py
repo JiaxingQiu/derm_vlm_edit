@@ -36,11 +36,20 @@ def train(
     temperature: float = 0.07,
     balanced: bool = False,
     top_k: int | None = None,
+    aug: str | None = None,
 ) -> Path:
+    from edit_encoder.learn_y.augment import normalize
+
     mode = mode.lower().strip()
+    aug = normalize(aug)
     lora_rank = _parse_lora(mode)
 
     if mode == "linear":
+        if aug is not None:
+            raise ValueError(
+                f"aug={aug!r} is available for last_block and lora. "
+                "linear fits a map on frozen embeddings."
+            )
         from edit_encoder.learn_y.train_linear import LinearConfig, train_linear
 
         return train_linear(LinearConfig(
@@ -74,6 +83,7 @@ def train(
             device=device,
             balanced=balanced,
             top_k=top_k,
+            aug=aug,
         ))
 
     if lora_rank is not None:
@@ -93,6 +103,7 @@ def train(
             device=device,
             balanced=balanced,
             top_k=top_k,
+            aug=aug,
         ))
 
     raise ValueError(f"Unknown learn_y mode {mode!r}. Try: linear, last_block, lora8, lora16, ...")

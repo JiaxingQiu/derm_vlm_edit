@@ -30,6 +30,7 @@ class LearnYEditor:
         temperature: float = 0.07,
         balanced: bool = False,
         top_k: int | None = None,
+        aug: str | None = None,
         **_ignored,
     ) -> Path:
         from edit_encoder.learn_y.modes import train
@@ -49,6 +50,7 @@ class LearnYEditor:
             temperature=temperature,
             balanced=balanced,
             top_k=top_k,
+            aug=aug,
         )
 
     def apply(
@@ -62,6 +64,7 @@ class LearnYEditor:
         eval_batch: int | None = None,
         device: str | None = None,
         top_k: int | None = None,
+        aug: str | None = None,
         **_ignored,
     ) -> dict:
         from edit_encoder.learn_y.eval import evaluate
@@ -75,4 +78,5 @@ class LearnYEditor:
             batch_size=eval_batch or 32,
             device=device,
             top_k=top_k,
+            aug=aug,
         )

@@ -39,11 +39,16 @@ def main():
     parser.add_argument("--eval-batch", type=int, default=32)
     parser.add_argument("--overwrite", action="store_true")
     parser.add_argument("--device", default=None)
+    parser.add_argument("--aug", default=None, choices=["mixup", "interp_pixel"])
     args = parser.parse_args()
     device = _device(args.device or ("cuda" if torch.cuda.is_available() else "cpu"))
     method = args.method.lower().strip()
 
-    print(f"[learn_y] {device}  encoder={args.encoder}  method={method}  loss={args.loss}", flush=True)
+    print(
+        f"[learn_y] {device}  encoder={args.encoder}  method={method}  loss={args.loss}"
+        + (f"  aug={args.aug}" if args.aug else ""),
+        flush=True,
+    )
 
     checkpoint = train(
         method,
@@ -57,6 +62,7 @@ def main():
         patience=args.patience,
         batch_size=args.batch_size,
         temperature=args.temperature,
+        aug=args.aug,
     )
 
     evaluate(
@@ -68,6 +74,8 @@ def main():
         n_val=args.n_val,
         batch_size=args.eval_batch,
         device=device,
+        loss=args.loss,
+        aug=args.aug,
     )
 
 

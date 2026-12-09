@@ -27,6 +27,7 @@ from utils.cases import cases
 
 from reasonedit.encoders.images import load_rgb
 
+from edit_encoder.learn_y.augment import normalize
 from edit_encoder.learn_y.encoder import LearnYEncoder, checkpoint_file, encoder_name
 from edit_encoder.shared.cache import save_embeddings
 from edit_encoder.shared.eval import print_table, retrieval_metrics
@@ -50,11 +51,15 @@ def evaluate(
     device: str | None = None,
     cache: bool = True,
     top_k: int | None = None,
+    aug: str | None = None,
 ) -> dict:
     encoder = encoder.lower().strip()
     method = method.lower().strip()
+    aug = normalize(aug)
     device = _device(device)
-    path = Path(checkpoint) if checkpoint else checkpoint_file(encoder, method=method, top_k=top_k, loss=loss)
+    path = Path(checkpoint) if checkpoint else checkpoint_file(
+        encoder, method=method, top_k=top_k, loss=loss, aug=aug,
+    )
     frame = cases("dscope").sort_values("case_id").reset_index(drop=True)
     del n_train, n_val
     labels = frame["y16"].astype(str).to_numpy()
@@ -87,13 +92,14 @@ def evaluate(
         if int(among.sum()) > 1:
             top_orig = retrieval_metrics(orig[among], labels[all_masks["test"]][among], ks)
 
-    name = encoder_name(encoder, method, top_k, loss)
+    name = encoder_name(encoder, method, top_k, loss, aug)
     report = {
         "encoder": encoder,
         "name": name,
         "checkpoint": str(path),
         "seed": int(seed),
         "top_k": None if top_k is None else int(top_k),
+        "aug": aug,
         "all_orig": all_orig,
         "all_after": all_after,
     }
@@ -112,12 +118,13 @@ def evaluate(
     if cache:
         folder = save_embeddings(
             "learn_y",
-            encoder_name(encoder, method, top_k, loss),
+            encoder_name(encoder, method, top_k, loss, aug),
             "dscope",
             embeddings,
             frame["case_id"].astype(str).tolist(),
             meta={"base": encoder, "checkpoint": str(path),
-                  "top_k": None if top_k is None else int(top_k)},
+                  "top_k": None if top_k is None else int(top_k),
+                  "aug": aug},
         )
         report["cache"] = str(folder)
         print(f"[learn_y] cached {folder}")
@@ -179,6 +186,7 @@ def _parse():
     parser.add_argument("--device", default=None)
     parser.add_argument("--no-cache", action="store_true")
     parser.add_argument("--top-k", type=int, default=None, help="first kNN table uses the top-K training diagnoses; embeddings cover every image")
+    parser.add_argument("--aug", default=None, choices=["mixup", "interp_pixel"])
     args = parser.parse_args()
     ks = tuple(int(part) for part in args.ks.split(",") if part.strip())
     return evaluate(
@@ -193,6 +201,7 @@ def _parse():
         device=args.device,
         cache=not args.no_cache,
         top_k=args.top_k,
+        aug=args.aug,
     )
 
 

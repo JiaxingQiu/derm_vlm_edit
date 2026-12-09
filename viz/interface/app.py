@@ -161,6 +161,7 @@ def run_stream(body: dict, send):
     except ValueError as exc:
         send(json.dumps({"error": str(exc)}))
         return
+    full_df, full_encoded = df, encoded
     df, encoded = _subset(df, encoded, count)
 
     cp = _cached_path(encoder, mode)
@@ -202,9 +203,14 @@ def run_stream(body: dict, send):
         f"Skin type match {skin.neighbor_match:.2f} (chance {skin.chance:.2f}). "
         "Hover enlarges a dot and its neighbors. Click a dot to pin its thumbnails."
     )
+    send(json.dumps({"progress": "Scoring retrieval on the cached embeddings."}))
+    metrics = _retrieval_table(encoder, mode, full_df, full_encoded)
+    dx_table = _dx_distribution(full_df, mode)
     send(json.dumps({
         "done": True,
         "status": status,
+        "metrics": metrics,
+        "dx_table": dx_table,
         "figure": json.loads(pio.to_json(figure)),
         "marker": marker,
         "legend": _legend_html(legend),
@@ -215,6 +221,146 @@ def run_stream(body: dict, send):
         "near": _NEAR,
         "focus": _FOCUS,
     }))
+
+
+def _dx_distribution(df, mode: str):
+    """Diagnosis × split count table for the right panel."""
+    if "y16" not in df.columns:
+        return None
+    try:
+        from edit_encoder.shared.split import get_split
+    except Exception:
+        return None
+    labels = df["y16"].astype(str)
+    ids = df["case_id"].astype(str)
+    split = get_split()
+    splits = ["train", "val", "test"]
+    masks = {}
+    for part in splits:
+        masks[part] = ids.isin(set(split[part])).to_numpy()
+    # count per diagnosis per split, ordered by total descending
+    all_dx = labels.value_counts().index.tolist()
+    rows = []
+    for dx in all_dx:
+        is_dx = (labels == dx).to_numpy()
+        counts = [int(is_dx[masks[s]].sum()) for s in splits]
+        rows.append({"name": dx, "counts": counts})
+    totals = [int(masks[s].sum()) for s in splits]
+    caption = "  ".join(f"{s} {t}" for s, t in zip(splits, totals))
+    return {"caption": caption, "splits": splits, "rows": rows}
+
+
+_METRIC_KS = (1, 5, 10)
+_BASE_ENCODERS = ("panderm", "dinov2", "biomedclip")
+
+
+def _retrieval_table(encoder: str, mode: str, df, encoded):
+    """Retrieval tables for the plotted encoder.
+
+    Returns ``{"tables": [...]}``.  For edited encoders that have a base,
+    the pretrained base table is on the left.  When a learn_y cache has
+    ``top_k`` in meta.json, an extra top-k–only table is included so the
+    numbers match what the notebook prints.
+    """
+    if mode != "dscope" or "y16" not in df.columns:
+        return None
+    try:
+        from edit_encoder.shared.eval import retrieval_metrics
+        from edit_encoder.shared.split import get_split
+    except Exception:
+        return None
+    labels = df["y16"].astype(str).to_numpy()
+    known = np.array([label.lower() != "unknown" for label in labels])
+    ids = df["case_id"].astype(str)
+    split = get_split()
+    columns = [item for k in _METRIC_KS for item in (f"P@{k}", f"R@{k}")] + ["MAP@R"]
+
+    def _split_masks(mask_base):
+        masks = {}
+        for part in ("train", "val", "test"):
+            m = mask_base & ids.isin(set(split[part])).to_numpy()
+            if int(m.sum()) > 1:
+                masks[part] = m
+        return masks
+
+    def _score_all(emb, lbl, mask_base, caption):
+        """Score all + per-split, return a table dict."""
+        rows = {}
+        if int(mask_base.sum()) > 1:
+            rows["all"] = retrieval_metrics(emb[mask_base], lbl[mask_base], _METRIC_KS)
+        for part, m in _split_masks(mask_base).items():
+            rows[part] = retrieval_metrics(emb[m], lbl[m], _METRIC_KS)
+        if not rows:
+            return None
+        order = [n for n in ("all", "train", "val", "test") if n in rows]
+        return {
+            "caption": caption,
+            "columns": columns,
+            "rows": [
+                {"name": n, "values": [rows[n].get(c, {}).get("macro") for c in columns]}
+                for n in order
+            ],
+        }
+
+    is_base = encoder in _BASE_ENCODERS
+    base = None if is_base else next(
+        (name for name in _BASE_ENCODERS if name in encoder), None
+    )
+
+    # read top_k from meta.json if available
+    top_k = _read_top_k(encoder)
+    topk_names = None
+    if top_k is not None:
+        import pandas as pd
+        counts = pd.Series(labels[known]).value_counts()
+        topk_names = counts.index[:int(top_k)].tolist()
+
+    tables = []
+
+    # pretrained base tables (left side)
+    if base is not None:
+        from utils.embed import load as _load_embed
+        base_encoded = _load_embed(df, base)
+        if base_encoded is not None:
+            if topk_names is not None:
+                in_topk = np.isin(labels, topk_names)
+                t = _score_all(base_encoded, labels, known & in_topk,
+                               f"{base} (pretrained) · top {top_k}")
+                if t:
+                    tables.append(t)
+            t = _score_all(base_encoded, labels, known, f"{base} (pretrained)")
+            if t:
+                tables.append(t)
+
+    # current encoder tables (right side)
+    if topk_names is not None:
+        in_topk = np.isin(labels, topk_names)
+        t = _score_all(encoded, labels, known & in_topk,
+                       f"{encoder} · top {top_k}")
+        if t:
+            tables.append(t)
+    t = _score_all(encoded, labels, known, encoder)
+    if t:
+        tables.append(t)
+
+    return {"tables": tables} if tables else None
+
+
+def _read_top_k(encoder: str):
+    """Read top_k from the cache meta.json, if it exists."""
+    try:
+        from edit_encoder.shared.cache import CACHE_ROOT
+        import json as _json
+        for direction in ("learn_y", "unlearn"):
+            meta_path = CACHE_ROOT / direction / encoder / "meta.json"
+            if meta_path.exists():
+                meta = _json.loads(meta_path.read_text())
+                tk = meta.get("top_k")
+                if tk is not None:
+                    return int(tk)
+    except Exception:
+        pass
+    return None
 
 
 def recolor(name: str):

@@ -47,12 +47,17 @@ def _is_valid_method(method: str) -> bool:
     return method in _FIXED_METHODS or bool(re.fullmatch(r"lora\d+", method))
 
 
-def encoder_name(base: str, method: str = "lora8") -> str:
-    return f"learny-{base.lower().strip()}-{method}"
+def encoder_name(base: str, method: str = "lora8", top_k: int | None = None, loss: str | None = None) -> str:
+    name = f"learny-{base.lower().strip()}-{method}"
+    if loss is not None:
+        name += f"-{loss.lower().strip()}"
+    if top_k is not None:
+        name += f"-top{int(top_k)}dx"
+    return name
 
 
-def checkpoint_file(base: str, method: str = "lora8") -> Path:
-    return run_dir("learn_y", encoder_name(base, method)) / "adapter.pt"
+def checkpoint_file(base: str, method: str = "lora8", top_k: int | None = None, loss: str | None = None) -> Path:
+    return run_dir("learn_y", encoder_name(base, method, top_k, loss)) / "adapter.pt"
 
 
 class LearnYEncoder(ImageEncoder):
@@ -66,6 +71,8 @@ class LearnYEncoder(ImageEncoder):
         alpha: float = 1.0,
         device: Union[str, torch.device] = "cpu",
         pool: str = "cls",
+        top_k: int | None = None,
+        loss: str | None = None,
     ):
         key = base.lower().strip()
         if key not in _BASES:
@@ -75,7 +82,9 @@ class LearnYEncoder(ImageEncoder):
             raise ValueError(f"learn_y method {objective!r} not recognised. Try: linear, last_block, lora8, lora16, ...")
         self._base_name = key
         self._method = method
-        self._checkpoint = Path(checkpoint) if checkpoint else checkpoint_file(key, method)
+        self._top_k = None if top_k is None else int(top_k)
+        self._loss = loss.lower().strip() if loss else None
+        self._checkpoint = Path(checkpoint) if checkpoint else checkpoint_file(key, method, self._top_k, self._loss)
         self._alpha = float(alpha)
         self._device = torch.device(device) if isinstance(device, str) else device
         self._pool = pool
@@ -138,7 +147,7 @@ class LearnYEncoder(ImageEncoder):
 
     @property
     def name(self) -> str:
-        return encoder_name(self._base_name, self._method)
+        return encoder_name(self._base_name, self._method, self._top_k, self._loss)
 
 
 def _load_block(module: nn.Module, tuned: dict, alpha: float) -> None:

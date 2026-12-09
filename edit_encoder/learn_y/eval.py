@@ -29,17 +29,18 @@ from reasonedit.encoders.images import load_rgb
 
 from edit_encoder.learn_y.encoder import LearnYEncoder, checkpoint_file, encoder_name
 from edit_encoder.shared.cache import save_embeddings
-from edit_encoder.shared.eval import diagnosis_consistency
+from edit_encoder.shared.eval import print_table, retrieval_metrics
 from edit_encoder.shared.split import get_split
 from edit_encoder.unlearn.train import N_TRAIN, N_VAL, _device
 
-_KS = (5, 10, 20)
+_KS = (1, 5, 10)
 
 
 def evaluate(
     encoder: str,
     *,
     method: str = "lora8",
+    loss: str | None = None,
     checkpoint: Path | None = None,
     seed: int = 42,
     n_train: int = N_TRAIN,
@@ -53,7 +54,7 @@ def evaluate(
     encoder = encoder.lower().strip()
     method = method.lower().strip()
     device = _device(device)
-    path = Path(checkpoint) if checkpoint else checkpoint_file(encoder, method=method)
+    path = Path(checkpoint) if checkpoint else checkpoint_file(encoder, method=method, top_k=top_k, loss=loss)
     frame = cases("dscope").sort_values("case_id").reset_index(drop=True)
     del n_train, n_val
     labels = frame["y16"].astype(str).to_numpy()
@@ -79,42 +80,44 @@ def evaluate(
     top_after = _score(embeddings, labels, top_masks, ks) if topk_names is not None else None
 
     orig = _encode_rows(encoder, frame, all_masks["test"], batch_size, device)
-    all_before = diagnosis_consistency(orig, labels[all_masks["test"]], ks)
-    top_before = None
+    all_orig = retrieval_metrics(orig, labels[all_masks["test"]], ks)
+    top_orig = None
     if topk_names is not None:
         among = in_topk[all_masks["test"]]
         if int(among.sum()) > 1:
-            top_before = diagnosis_consistency(orig[among], labels[all_masks["test"]][among], ks)
+            top_orig = retrieval_metrics(orig[among], labels[all_masks["test"]][among], ks)
 
-    focused_after = top_after if top_after is not None else all_after
-    focused_before = top_before if top_before is not None else all_before
+    name = encoder_name(encoder, method, top_k, loss)
     report = {
         "encoder": encoder,
-        "name": encoder_name(encoder, method),
+        "name": name,
         "checkpoint": str(path),
         "seed": int(seed),
         "top_k": None if top_k is None else int(top_k),
-        "before": focused_before,
-        "after": focused_after,
-        "all_before": all_before,
+        "all_orig": all_orig,
         "all_after": all_after,
     }
-    if top_before is not None:
-        report["topk_before"] = top_before
+    if top_orig is not None:
+        report["topk_orig"] = top_orig
         report["topk_after"] = top_after
 
     if topk_names is not None:
-        _print(report["name"], f"top {len(topk_names)}", top_after, top_before, ks)
-    _print(report["name"], "all", all_after, all_before, ks)
+        rows = {"orig": top_orig}
+        rows.update(top_after)
+        print_table(name, f"top {len(topk_names)}", rows, ks)
+    all_rows = {"orig": all_orig}
+    all_rows.update(all_after)
+    print_table(name, "all", all_rows, ks)
 
     if cache:
         folder = save_embeddings(
             "learn_y",
-            encoder_name(encoder, method),
+            encoder_name(encoder, method, top_k, loss),
             "dscope",
             embeddings,
             frame["case_id"].astype(str).tolist(),
-            meta={"base": encoder, "checkpoint": str(path)},
+            meta={"base": encoder, "checkpoint": str(path),
+                  "top_k": None if top_k is None else int(top_k)},
         )
         report["cache"] = str(folder)
         print(f"[learn_y] cached {folder}")
@@ -137,7 +140,7 @@ def _score(embeddings, labels, masks, ks) -> dict:
     scored = {}
     for part, keep in masks.items():
         if int(keep.sum()) > 1:
-            scored[part] = diagnosis_consistency(embeddings[keep], labels[keep], ks)
+            scored[part] = retrieval_metrics(embeddings[keep], labels[keep], ks)
     return scored
 
 
@@ -161,24 +164,6 @@ def _encode(model, paths: list[str], batch_size: int):
         done = min(start + step, len(paths))
         print(f"[learn_y] {done}/{len(paths)}", flush=True)
     return np.concatenate(rows, axis=0)
-
-
-def _print(name: str, scope: str, after: dict, before, ks: tuple[int, ...]) -> None:
-    print(f"\n[learn_y] {name}  {scope}")
-    parts = [p for p in ("train", "val", "test") if p in after]
-    header = f"{'k':>6}"
-    if before:
-        header += f"  {'orig':>8}"
-    for part in parts:
-        header += f"  {part:>8}"
-    print(header)
-    for k in ks:
-        row = f"{k:>6}"
-        if before:
-            row += f"  {before[str(k)]['macro']:8.3f}"
-        for part in parts:
-            row += f"  {after[part][str(k)]['macro']:8.3f}"
-        print(row)
 
 
 def _parse():

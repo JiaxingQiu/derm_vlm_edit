@@ -63,7 +63,7 @@ def train(config: TrainConfig) -> Path:
     config.encoder = config.encoder.lower().strip()
     device = _device(config.device)
     method = f"lora{config.rank}"
-    destination = Path(config.checkpoint) if config.checkpoint else checkpoint_file(config.encoder, method=method)
+    destination = Path(config.checkpoint) if config.checkpoint else checkpoint_file(config.encoder, method=method, top_k=config.top_k, loss=config.loss)
     if destination.is_file() and not config.overwrite:
         print(f"[learn_y] using cached adapter {destination}")
         return destination

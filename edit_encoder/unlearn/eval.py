@@ -30,13 +30,13 @@ from utils.cases import cases
 
 from reasonedit.encoders.images import load_rgb
 
-from edit_encoder.shared.eval import diagnosis_consistency
+from edit_encoder.shared.eval import print_table, retrieval_metrics
 from edit_encoder.unlearn.encoder import UnpredEmbEncoder, checkpoint_file
 from edit_encoder.unlearn.objectives import canonical_objective
 from edit_encoder.unlearn.train import N_TRAIN, N_VAL, _device, test_ids
 
 RESULTS = Path(__file__).resolve().parent / "results"
-_KS = (5, 10, 20)
+_KS = (1, 5, 10)
 
 
 def evaluate(
@@ -70,6 +70,8 @@ def evaluate(
     model.set_alpha(1.0)
     print(f"[unpredemb] encoding {len(frame)} images, alpha 1")
     after = _encode(model, frame["path"].tolist(), batch_size=batch_size)
+    orig_metrics = retrieval_metrics(before, labels, ks)
+    after_metrics = retrieval_metrics(after, labels, ks)
     report = {
         "encoder": encoder,
         "objective": objective,
@@ -78,10 +80,10 @@ def evaluate(
         "n_diagnoses": int(len(set(labels))),
         "subsample": int(subsample),
         "seed": int(seed),
-        "before": diagnosis_consistency(before, labels, ks),
-        "after": diagnosis_consistency(after, labels, ks),
+        "orig": orig_metrics,
+        "after": {"test": after_metrics},
     }
-    _print(report, ks)
+    print_table(f"unpredemb {encoder} {objective}", "test", {"orig": orig_metrics, "test": after_metrics}, ks)
     destination = Path(out) if out else RESULTS / f"{encoder}_{objective}.json"
     destination.parent.mkdir(parents=True, exist_ok=True)
     destination.write_text(json.dumps(report, indent=2))
@@ -90,7 +92,6 @@ def evaluate(
 
 
 
-# diagnosis_consistency() is imported from edit_encoder.shared.eval
 
 
 def _queries(subsample: int, seed: int, n_train: int, n_val: int):
@@ -134,18 +135,6 @@ def _encode(model: UnpredEmbEncoder, paths: list[str], batch_size: int) -> np.nd
         print(f"[unpredemb] {done}/{len(paths)}", flush=True)
     return np.concatenate(rows, axis=0)
 
-
-
-def _print(report: dict, ks: tuple[int, ...]) -> None:
-    print(
-        f"[unpredemb] {report['encoder']} {report['objective']}  "
-        f"n={report['n']}  diagnoses={report['n_diagnoses']}"
-    )
-    print(f"{'k':>6}  {'before':>8}  {'after':>8}")
-    for k in ks:
-        before = report["before"][str(k)]["macro"]
-        after = report["after"][str(k)]["macro"]
-        print(f"{k:>6}  {before:8.3f}  {after:8.3f}")
 
 
 def _parse():

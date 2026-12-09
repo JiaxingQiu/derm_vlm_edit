@@ -19,7 +19,7 @@ if str(_REPO) not in sys.path:
     sys.path.insert(0, str(_REPO))
 
 from edit_encoder.shared.cache import run_dir, save_embeddings
-from edit_encoder.shared.eval import diagnosis_consistency
+from edit_encoder.shared.eval import print_table, retrieval_metrics
 from edit_encoder.shared.split import get_split
 from edit_encoder.unlearn.data import images, spurious_labels
 from edit_encoder.unlearn.editors.residualize.fit import (
@@ -34,7 +34,7 @@ from edit_encoder.unlearn.editors.residualize.fit import (
 )
 from edit_encoder.unlearn.train import _device
 
-_KS = (5, 10, 20)
+_KS = (1, 5, 10)
 METHODS = ("ols", "mlp", "inlp", "leace")
 
 
@@ -152,11 +152,11 @@ class ResidualizeEditor:
         split = get_split(seed)
         masks = {part: _mask(frame, split[part]) for part in ("train", "val", "test")}
         after = {
-            part: diagnosis_consistency(residual[masks[part]], diagnoses[masks[part]], ks)
+            part: retrieval_metrics(residual[masks[part]], diagnoses[masks[part]], ks)
             for part in ("train", "val", "test")
             if int(masks[part].sum()) > 1
         }
-        before = diagnosis_consistency(frozen[masks["test"]], diagnoses[masks["test"]], ks)
+        orig_metrics = retrieval_metrics(frozen[masks["test"]], diagnoses[masks["test"]], ks)
         save_embeddings(
             self.direction,
             f"{self.name}-{encoder}",
@@ -180,10 +180,13 @@ class ResidualizeEditor:
             "seed": int(seed),
             "r2": float(r2),
             "confound": confound,
-            "before": {"test": before},
+            "orig": orig_metrics,
             "after": after,
         }
-        _print(report, ks)
+        _print_diagnostics(report)
+        rows = {"orig": orig_metrics}
+        rows.update(after)
+        print_table(self.name, encoder, rows, ks)
         out = path.parent / "knn.json"
         out.write_text(json.dumps(report, indent=2))
         print(f"[residualize] saved {out}")
@@ -348,20 +351,10 @@ def _cramers_v(x: np.ndarray, y: np.ndarray) -> float:
     return float(np.sqrt(chi2 / (n * (k - 1))))
 
 
-def _print(report: dict, ks: tuple[int, ...]) -> None:
-    after = report["after"]
-    before = report["before"]["test"]
-    parts = [part for part in ("train", "val", "test") if part in after]
+def _print_diagnostics(report: dict) -> None:
     print(f"\n[{report['name']}] n={report['n']}  labels={report['n_labels']}")
     print(f"  R² (variance explained by spurious labels): {report['r2']:.4f}")
     if report.get("confound"):
         print("  Cramér's V (spurious × diagnosis confounding):")
         for label, v in sorted(report["confound"].items(), key=lambda kv: -kv[1]):
             print(f"    {label:<30s} {v:.3f}")
-    header = f"{'k':>6}  {'orig':>8}" + "".join(f"  {part:>8}" for part in parts)
-    print(header)
-    for k in ks:
-        row = f"{k:>6}  {before[str(k)]['macro']:8.3f}"
-        for part in parts:
-            row += f"  {after[part][str(k)]['macro']:8.3f}"
-        print(row)

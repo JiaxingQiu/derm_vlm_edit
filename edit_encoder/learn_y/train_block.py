@@ -67,7 +67,7 @@ def train_block(config: BlockConfig) -> Path:
     dest = (
         Path(config.checkpoint)
         if config.checkpoint
-        else checkpoint_file(config.encoder, method="last_block")
+        else checkpoint_file(config.encoder, method="last_block", top_k=config.top_k, loss=config.loss)
     )
     if dest.is_file() and not config.overwrite:
         print(f"[learn_y/last_block] using cached checkpoint {dest}")

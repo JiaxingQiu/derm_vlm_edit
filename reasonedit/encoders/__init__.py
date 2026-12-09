@@ -97,23 +97,49 @@ _LEARNY_FIXED = ("last_block", "linear")
 _LEARNY_LORA_RE = _re.compile(r"lora\d+")
 
 
+_TOPK_RE = _re.compile(r"-top(\d+)dx$")
+_LEARNY_LOSSES = ("infonce", "supcon")
+
+
 def _learny_spec(name: str):
-    """``learny-panderm-linear``, ``learny-panderm-lora8``, etc. -> base + objective."""
+    """``learny-panderm-last_block-infonce-top3dx``, etc."""
     key = name.lower().strip()
     if not key.startswith("learny-"):
         return None
     body = key[len("learny-"):]
+    # strip optional -topNdx suffix
+    top_k = None
+    tm = _TOPK_RE.search(body)
+    if tm:
+        top_k = int(tm.group(1))
+        body = body[: tm.start()]
+    # strip optional -loss suffix
+    loss = None
+    for l in _LEARNY_LOSSES:
+        if body.endswith(f"-{l}"):
+            loss = l
+            body = body[: -len(l) - 1]
+            break
+    # match method
+    def _build(base, method):
+        spec = {"base": base, "objective": method}
+        if top_k is not None:
+            spec["top_k"] = top_k
+        if loss is not None:
+            spec["loss"] = loss
+        return spec
+
     for method in _LEARNY_FIXED:
         suffix = f"-{method}"
         if body.endswith(suffix):
             base = body[: -len(suffix)]
             if base in _UNPREDEMB_BASES:
-                return {"base": base, "objective": method}
+                return _build(base, method)
     m = _re.search(r"-(lora\d+)$", body)
     if m:
         base = body[: m.start()]
         if base in _UNPREDEMB_BASES:
-            return {"base": base, "objective": m.group(1)}
+            return _build(base, m.group(1))
     return None
 
 

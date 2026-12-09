@@ -56,6 +56,7 @@ class LearnYEditor:
         checkpoint: Path | None = None,
         *,
         encoder: str = "panderm",
+        loss: str | None = None,
         seed: int = 42,
         batch_size: int = 32,
         eval_batch: int | None = None,
@@ -68,6 +69,7 @@ class LearnYEditor:
         return evaluate(
             encoder,
             method=self.name,
+            loss=loss,
             checkpoint=checkpoint,
             seed=seed,
             batch_size=eval_batch or 32,

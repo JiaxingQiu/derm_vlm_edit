@@ -64,7 +64,7 @@ def train_linear(config: LinearConfig) -> Path:
     dest = (
         Path(config.checkpoint)
         if config.checkpoint
-        else checkpoint_file(config.encoder, method="linear")
+        else checkpoint_file(config.encoder, method="linear", top_k=config.top_k, loss=config.loss)
     )
     if dest.is_file() and not config.overwrite:
         print(f"[learn_y/linear] using cached checkpoint {dest}")

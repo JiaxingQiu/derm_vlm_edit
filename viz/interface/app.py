@@ -1,9 +1,11 @@
 """Local page for the cached embedding plots.
 
 The geometry is three choices: pretrained encoder, image editor, and
-label-Y finetune. Run loads a cached combo. If that combo is missing it
-starts one with overwrite off, so an existing checkpoint is resumed and
-an existing embedding file is left in place.
+label-Y finetune. Train label picks the Y checkpoint. Color is the
+retrieval partition and does not change the embeddings. Run loads a
+cached combo. If that combo is missing it starts one with overwrite
+off, so an existing checkpoint is resumed and an existing embedding
+file is left in place.
 
     python /scratch/jq2uw/MME/derm_vlm_edit/viz/interface/app.py
 
@@ -41,10 +43,11 @@ from edit_encoder.combo import (  # noqa: E402
     normalize,
     run as run_combo,
 )
+from edit_encoder.learn_y.data import known_mask, label_column  # noqa: E402
 from reasonedit.encoders.images import load_rgb  # noqa: E402
 from utils.cases import MODES, cases  # noqa: E402
-from utils.geom import LAYOUTS, knn, project, purity  # noqa: E402
-from utils.plot import COLUMNS, _BASE, _FOCUS, _NEAR, _figure, _marks, _paint, rank_labels  # noqa: E402
+from utils.geom import LAYOUTS, knn, project  # noqa: E402
+from utils.plot import COLUMNS, _BASE, _FOCUS, _NEAR, _figure, _hover_texts, _marks, _paint, rank_labels  # noqa: E402
 
 INDEX = HERE / "index.html"
 _PLOTLY_PKG = Path(pio.__file__).resolve().parents[1] / "package_data" / "plotly.min.js"
@@ -66,6 +69,8 @@ _view = {
     "pretrained": None,
     "image_edit": None,
     "y_edit": None,
+    "train_label": "y16",
+    "layout": None,
     "label": None,
     "boxes": None,  # {case_id: (x, y, w, h, thumb_w, thumb_h)} for image-editor encoders
 }
@@ -96,6 +101,7 @@ def _meta():
         "modes": list(MODES),
         "layouts": list(LAYOUTS),
         "columns": COLUMNS,
+        "train_labels": {"y16": "y16", "y_mid": "y_mid", "y3": "y3"},
         "ready": catalog["ready"],
     }
 
@@ -132,10 +138,10 @@ class _LogTee:
             self._send = None
 
 
-def _ensure_cached(pretrained, image, y, mode, send):
+def _ensure_cached(pretrained, image, y, mode, train_label, eval_label, top_k_eval, send):
     """Load path when the embeddings exist. Otherwise run with overwrite off."""
-    name = label_of(pretrained, image, y)
-    if locate(pretrained, image, y, mode) is not None:
+    name = _display_name(pretrained, image, y, train_label)
+    if locate(pretrained, image, y, mode, train_label=train_label) is not None:
         send(json.dumps({"progress": f"Using the cached {name} embeddings."}))
         return
     if not _run_lock.acquire(blocking=False):
@@ -156,12 +162,15 @@ def _ensure_cached(pretrained, image, y, mode, send):
             seed=42,
             batch_size=32,
             overwrite=False,
+            train_y=train_label,
+            eval_y=eval_label,
+            top_k_eval=top_k_eval,
         )
     finally:
         sys.stdout = previous
         tee.flush()
         _run_lock.release()
-    if locate(pretrained, image, y, mode) is None:
+    if locate(pretrained, image, y, mode, train_label=train_label) is None:
         raise RuntimeError(f"{name} finished without cached embeddings.")
 
 
@@ -175,6 +184,7 @@ def run_stream(body: dict, send):
     color = str(body.get("color", "y16")).strip()
     try:
         pretrained, image, y = normalize(body.get("pretrained", ""), body.get("image", "none"), body.get("y", "none"))
+        train_label = label_column(body.get("train_label", "y16"))
     except ValueError as exc:
         send(json.dumps({"error": str(exc)}))
         return
@@ -184,11 +194,16 @@ def run_stream(body: dict, send):
     if color not in COLUMNS:
         send(json.dumps({"error": "unknown color"}))
         return
+    try:
+        top_k_eval = _parse_top_k(body.get("top_k_eval", 3))
+    except ValueError as exc:
+        send(json.dumps({"error": str(exc)}))
+        return
     def stale():
         return _run_gen != gen
 
     try:
-        _ensure_cached(pretrained, image, y, mode, send)
+        _ensure_cached(pretrained, image, y, mode, train_label, color, top_k_eval, send)
     except Exception as exc:
         send(json.dumps({"error": str(exc)}))
         return
@@ -197,21 +212,19 @@ def run_stream(body: dict, send):
 
     send(json.dumps({"progress": "Loading embeddings."}))
     df = cases(mode)
-    encoded = load_combo(df, pretrained, image, y)
+    if color not in df.columns:
+        send(json.dumps({"error": "unknown color"}))
+        return
+    encoded = load_combo(df, pretrained, image, y, train_label=train_label)
     if encoded is None:
         send(json.dumps({"error": f"{label_of(pretrained, image, y)} · {mode} is still being written. Try again when that file is finished."}))
         return
-    try:
-        top_k_eval = _parse_top_k(body.get("top_k_eval", 3))
-    except ValueError as exc:
-        send(json.dumps({"error": str(exc)}))
-        return
     full_df, full_encoded = df, encoded
 
-    cp = locate(pretrained, image, y, mode)
+    cp = locate(pretrained, image, y, mode, train_label=train_label)
     mtime = cp.stat().st_mtime if hasattr(cp, "stat") else 0
-    shown_name = label_of(pretrained, image, y)
-    key = (shown_name, mode, layout, len(df), mtime, SEED)
+    shown_name = _display_name(pretrained, image, y, train_label)
+    key = (shown_name, train_label, mode, layout, len(df), mtime, SEED)
     if key in _layouts:
         send(json.dumps({"progress": "Layout is cached."}))
         xy, idx, dist = _layouts[key]
@@ -233,32 +246,26 @@ def run_stream(body: dict, send):
     figure, marker = _figure(
         df, xy, idx, colors_arr, layout == "knn",
         title=f"{shown_name} · {mode} · {layout}",
+        color_name=color,
     )
-    boxes = _load_boxes(pretrained, image, y)
+    boxes = _load_boxes(pretrained, image, y, train_label)
     _thumbs.clear()  # clear cached thumbnails when switching encoder
     _view.update(df=df, idx=idx, dist=dist, marker=marker, color=color,
                  encoded=encoded, xy=np.asarray(xy, dtype=np.float64),
-                 encoder_name=model_name(pretrained, y),
-                 pretrained=pretrained, image_edit=image, y_edit=y, label=shown_name,
+                 encoder_name=model_name(pretrained, y, label_col=train_label),
+                 pretrained=pretrained, image_edit=image, y_edit=y,
+                 train_label=train_label, layout=layout, label=shown_name,
                  boxes=boxes,
                  full_df=full_df, full_encoded=full_encoded, mode=mode)
-    table = purity(df, idx).set_index("attribute")
-    diagnosis = table.loc["y16"]
-    skin = table.loc["x_skintype"]
-    status = (
-        f"{shown_name} · {mode} · {layout} · {len(df)} images. "
-        f"Neighbor diagnosis match {diagnosis.neighbor_match:.2f} "
-        f"(chance {diagnosis.chance:.2f}). "
-        f"Skin type match {skin.neighbor_match:.2f} (chance {skin.chance:.2f}). "
-        "Hover enlarges a dot and its neighbors. Click a dot to pin its thumbnails."
-    )
+    status = _status_text(shown_name, mode, layout, df, idx, color)
     send(json.dumps({"progress": "Scoring retrieval on the cached embeddings."}))
     baseline, baseline_name = _baseline(full_df, pretrained, image, y)
     metrics = _retrieval_table(
         shown_name, mode, full_df, full_encoded,
         top_k_eval=top_k_eval, baseline=baseline, baseline_name=baseline_name,
+        eval_col=color,
     )
-    dx_table = _dx_distribution(full_df, mode)
+    dx_table = _dx_distribution(full_df, color)
     send(json.dumps({
         "done": True,
         "status": status,
@@ -276,22 +283,59 @@ def run_stream(body: dict, send):
     }))
 
 
-def _dx_distribution(df, mode: str):
-    """Diagnosis × split count table for the right panel."""
-    if "y16" not in df.columns:
+def _display_name(pretrained: str, image: str, y: str, train_label: str) -> str:
+    """Plot title. A Y edit shows its train grain, including y16."""
+    name = label_of(pretrained, image, y)
+    if y not in (None, "none"):
+        return f"{name} · {train_label}"
+    return name
+
+
+def _rates(df, idx, column: str) -> tuple[float, float]:
+    import pandas as pd
+
+    labels = df[column].astype(str).to_numpy()
+    matched = labels[idx] == labels[:, None]
+    n = len(df)
+    counts = pd.Series(labels).value_counts().to_numpy()
+    chance = float(np.sum((counts / n) ** 2)) if n else 0.0
+    rate = float(matched.mean()) if n else 0.0
+    return rate, chance
+
+
+def _status_text(shown_name, mode, layout, df, idx, color: str) -> str:
+    rate, chance = _rates(df, idx, color)
+    if color == "y16":
+        match = f"Neighbor diagnosis match {rate:.2f} (chance {chance:.2f})."
+    else:
+        match = f"Neighbor {COLUMNS.get(color, color)} match {rate:.2f} (chance {chance:.2f})."
+    skin = ""
+    if color != "x_skintype" and "x_skintype" in df.columns:
+        skin_rate, skin_chance = _rates(df, idx, "x_skintype")
+        skin = f" Skin type match {skin_rate:.2f} (chance {skin_chance:.2f})."
+    return (
+        f"{shown_name} · {mode} · {layout} · {len(df)} images. "
+        f"{match}{skin} "
+        "Hover enlarges a dot and its neighbors. Click a dot to pin its thumbnails."
+    )
+
+
+def _dx_distribution(df, column: str):
+    """Color-column × split count table for the right panel."""
+    if column not in df.columns:
         return None
     try:
         from edit_encoder.shared.split import get_split
     except Exception:
         return None
-    labels = df["y16"].astype(str)
+    labels = df[column].astype(str)
     ids = df["case_id"].astype(str)
     split = get_split()
     splits = ["train", "val", "test"]
     masks = {}
     for part in splits:
         masks[part] = ids.isin(set(split[part])).to_numpy()
-    # Same order as the plot colors: most common diagnosis first.
+    # Same order as the plot colors: most common value first.
     all_dx = rank_labels(labels.tolist())
     rows = []
     for dx in all_dx:
@@ -300,7 +344,12 @@ def _dx_distribution(df, mode: str):
         rows.append({"name": dx, "counts": counts})
     totals = [int(masks[s].sum()) for s in splits]
     caption = "  ".join(f"{s} {t}" for s, t in zip(splits, totals))
-    return {"caption": caption, "splits": splits, "rows": rows}
+    return {
+        "caption": caption,
+        "splits": splits,
+        "rows": rows,
+        "header": COLUMNS.get(column, column),
+    }
 
 
 _METRIC_KS = (1, 5, 10)
@@ -335,23 +384,24 @@ def _retrieval_table(
     top_k_eval: int | None = 3,
     baseline=None,
     baseline_name: str | None = None,
+    eval_col: str = "y16",
 ):
     """Before/after retrieval tables from cached embeddings.
 
-    ``top_k_eval`` keeps the most common known y16 diagnoses. The same
-    classes are scored for the pretrained encoder and the edited one.
-    Layout is two columns, before then after:
-    top row is the top-K subset, bottom row is every known diagnosis.
+    ``eval_col`` is the color partition. ``top_k_eval`` keeps its most
+    common known values. The same classes are scored for the pretrained
+    encoder and the edited one. Layout is two columns, before then after:
+    top row is the top-K subset, bottom row is every known class.
     """
-    if mode != "dscope" or "y16" not in df.columns:
+    if mode != "dscope" or eval_col not in df.columns:
         return None
     try:
         from edit_encoder.shared.eval import retrieval_metrics
         from edit_encoder.shared.split import get_split
     except Exception:
         return None
-    labels = df["y16"].astype(str).to_numpy()
-    known = np.array([label.lower() != "unknown" for label in labels])
+    labels = df[eval_col].astype(str).to_numpy()
+    known = known_mask(labels)
     ids = df["case_id"].astype(str)
     split = get_split()
     columns = [item for k in _METRIC_KS for item in (f"P@{k}", f"R@{k}")] + ["MAP@R"]
@@ -451,22 +501,34 @@ def _retrieval_table(
     n_rows = 2 if has_base else 1
     note = None
     if topk_names:
-        note = f"Top {len(topk_names)} y16 by count: " + ", ".join(topk_names)
+        pretty = "y16" if eval_col == "y16" else COLUMNS.get(eval_col, eval_col)
+        note = f"Top {len(topk_names)} {pretty} by count: " + ", ".join(topk_names)
     return {"tables": tables, "pairs": pairs, "note": note, "n_cols": n_cols, "n_rows": n_rows}
 
 
-def rescore(top_k_eval) -> dict:
+def rescore(body) -> dict:
     """Recompute retrieval tables on the embeddings already loaded for the plot."""
     full_df = _view.get("full_df")
     full_encoded = _view.get("full_encoded")
     encoder = _view.get("label") or _view.get("encoder_name")
     mode = _view.get("mode")
-    if full_df is None or full_encoded is None or encoder is None:
+    df = _view.get("df")
+    idx = _view.get("idx")
+    if full_df is None or full_encoded is None or encoder is None or df is None or idx is None:
         return {"error": "Run a view first."}
+    if isinstance(body, dict):
+        top_k_eval = body.get("top_k_eval", 3)
+        color = str(body.get("color") or _view.get("color") or "y16").strip()
+    else:
+        top_k_eval = body
+        color = str(_view.get("color") or "y16")
+    if color not in COLUMNS or color not in full_df.columns:
+        return {"error": "unknown color"}
     try:
         k = _parse_top_k(top_k_eval)
     except ValueError as exc:
         return {"error": str(exc)}
+    _view["color"] = color
     baseline, baseline_name = _baseline(
         full_df,
         _view.get("pretrained") or "",
@@ -476,11 +538,19 @@ def rescore(top_k_eval) -> dict:
     metrics = _retrieval_table(
         encoder, mode, full_df, full_encoded,
         top_k_eval=k, baseline=baseline, baseline_name=baseline_name,
+        eval_col=color,
     )
+    dx_table = _dx_distribution(full_df, color)
+    shown = _view.get("label") or encoder
+    status = _status_text(shown, mode, _view.get("layout") or "", df, idx, color)
+    status += " The plot layout is unchanged."
     if metrics is None:
-        return {"error": "Retrieval scores are only available for dermoscopy embeddings with a diagnosis."}
-    label = "every diagnosis" if k is None else f"top {k}"
-    return {"metrics": metrics, "status": f"Rescored {encoder} on {label}. The plot is unchanged."}
+        return {
+            "error": "Retrieval scores are only available for dermoscopy embeddings.",
+            "dx_table": dx_table,
+            "status": status,
+        }
+    return {"metrics": metrics, "dx_table": dx_table, "status": status}
 
 
 def recolor(name: str):
@@ -491,7 +561,12 @@ def recolor(name: str):
         return {"error": "unknown color"}
     colors, legend = _paint(df[name].astype(str))
     _view["color"] = name
-    return {"colors": colors, "legend": _legend_html(legend), "marker": _view["marker"]}
+    return {
+        "colors": colors,
+        "legend": _legend_html(legend),
+        "marker": _view["marker"],
+        "texts": _hover_texts(df, name),
+    }
 
 
 def _legend_html(items):
@@ -521,17 +596,23 @@ def click(i: int):
         other = df.iloc[int(neighbor)]
         cards.append({
             "src": f"/thumb/{int(neighbor)}",
-            "caption": f"{float(distance):.1f} · {_caption(other)}{_marks(row, other)}",
+            "caption": f"{float(distance):.1f} · {_caption(other)}{_marks(row, other, _view.get('color') or 'y16')}",
         })
     return {"cards": cards}
 
 
 def _caption(row) -> str:
     import html
-    return (
-        f"<b>{html.escape(str(row.case_id))}</b><br>{html.escape(str(row.y16))}"
-        f"<br>{html.escape(str(row.x_skintype))} · {html.escape(str(row.x_location))}"
-    )
+    color = _view.get("color") or "y16"
+    lines = [f"<b>{html.escape(str(row.case_id))}</b>"]
+    if color in getattr(row, "index", []):
+        lines.append(html.escape(str(row[color])))
+    if color != "y16" and "y16" in getattr(row, "index", []):
+        lines.append(html.escape(str(row.y16)))
+    skin = html.escape(str(row.x_skintype)) if "x_skintype" in getattr(row, "index", []) else ""
+    site = html.escape(str(row.x_location)) if "x_location" in getattr(row, "index", []) else ""
+    lines.append(f"{skin} · {site}")
+    return "<br>".join(lines)
 
 
 def _fullimg(i: int) -> bytes:
@@ -594,21 +675,14 @@ def reembed(jpeg_bytes: bytes) -> dict:
     orig_xy = xy[orig_idx].tolist()
     l2_shift = float(np.linalg.norm(vec - encoded[orig_idx]))
 
-    # Neighbor cards (compare against the original point for same-diagnosis labels)
-    import html as html_lib
     orig_row = df.iloc[orig_idx]
     cards = []
     for j, d in zip(nn_idx.tolist(), nn_dist.tolist()):
         row = df.iloc[j]
-        mark = _marks(orig_row, row)
+        mark = _marks(orig_row, row, _view.get("color") or "y16")
         cards.append({
             "src": f"/thumb/{j}",
-            "caption": (
-                f"{d:.1f} · <b>{html_lib.escape(str(row.case_id))}</b>"
-                f"<br>{html_lib.escape(str(row.y16))}"
-                f"<br>{html_lib.escape(str(row.x_skintype))} · {html_lib.escape(str(row.x_location))}"
-                f"{mark}"
-            ),
+            "caption": f"{d:.1f} · {_caption(row)}{mark}",
         })
 
     return {
@@ -621,9 +695,9 @@ def reembed(jpeg_bytes: bytes) -> dict:
     }
 
 
-def _load_boxes(pretrained: str, image: str, y: str) -> dict | None:
+def _load_boxes(pretrained: str, image: str, y: str, train_label: str = "y16") -> dict | None:
     """Load bounding boxes for an image editor, or None."""
-    csv = boxes_path(pretrained, image, y)
+    csv = boxes_path(pretrained, image, y, train_label=train_label)
     if csv is None:
         return None
     import pandas as pd
@@ -723,7 +797,7 @@ class Handler(BaseHTTPRequestHandler):
             except json.JSONDecodeError:
                 self._json({"error": "could not read the request"})
                 return
-            self._json(rescore(body.get("top_k_eval", 3)))
+            self._json(rescore(body))
             return
         if url != "/api/run":
             self.send_error(404)

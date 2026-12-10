@@ -39,6 +39,8 @@ class LearnYEditor:
         from edit_encoder.learn_y.modes import train
         from edit_encoder.unlearn.train import _device
 
+        if "train_y" in _ignored:
+            label_col = _ignored.pop("train_y")
         return train(
             self.name,
             encoder=encoder,
@@ -76,6 +78,10 @@ class LearnYEditor:
     ) -> dict:
         from edit_encoder.learn_y.eval import evaluate
 
+        if "train_y" in _ignored:
+            label_col = _ignored.pop("train_y")
+        if "eval_y" in _ignored:
+            eval_col = _ignored.pop("eval_y")
         kwargs = dict(
             method=self.name,
             loss=loss,

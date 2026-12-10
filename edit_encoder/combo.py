@@ -4,8 +4,8 @@
 ``image`` is ``none``, ``center``, ``yolo_lesion``, or ``malvil``.
 ``y`` is ``none`` (frozen encoder), or ``{loss}_all`` / ``{loss}_top{k}``,
 for example ``infonce_all`` or ``infonce_top3``.
-``train_label`` is the column that learn-y supervises (``y16``, ``y_mid``, ``y3``).
-``eval_label`` is the column the kNN tables use. It can be any case column
+``train_y`` is the column that learn-y supervises (``y16``, ``y_mid``, ``y3``).
+``eval_y`` is the column the kNN tables use. It can be any case column
 and does not change the cached embeddings.
 Label-Y always finetunes the last transformer block, so the block is not
 part of the name. Augmentation is not part of it either.
@@ -119,11 +119,7 @@ def combo_key(pretrained: str, image: str, y: str, train_label: str = "y16") -> 
     from edit_encoder.learn_y.data import grain_suffix
 
     base, crop, label = normalize(pretrained, image, y)
-    key = f"{base}--{crop}--{label}"
-    suffix = grain_suffix(train_label)
-    if suffix:
-        key = f"{key}--{suffix}"
-    return key
+    return f"{base}--{crop}--{label}--{grain_suffix(train_label)}"
 
 
 def label_of(pretrained: str, image: str, y: str) -> str:
@@ -216,8 +212,8 @@ def ready() -> list[dict]:
                 continue
             parsed = _parse_learny_dir(folder.name)
             if parsed is not None:
-                base, token = parsed
-                found.append(_item(base, NONE, token, "dscope"))
+                base, token, train_label = parsed
+                found.append(_item(base, NONE, token, "dscope", train_label))
     unlearn = CACHE_ROOT / "unlearn"
     if unlearn.is_dir():
         for folder in sorted(unlearn.iterdir()):
@@ -234,8 +230,8 @@ def ready() -> list[dict]:
                 continue
             parsed = _parse_combo_dir(folder.name)
             if parsed is not None:
-                base, crop, token = parsed
-                found.append(_item(base, crop, token, "dscope"))
+                base, crop, token, train_label = parsed
+                found.append(_item(base, crop, token, "dscope", train_label))
     return found
 
 
@@ -249,24 +245,27 @@ def run(
     seed: int = 42,
     batch_size: int = 32,
     overwrite: bool = False,
-    train_label: str = "y16",
-    eval_label: str = "y16",
+    train_y: str = "y16",
+    eval_y: str = "y16",
     top_k_eval: int | None = 3,
-    label_col: str | None = None,
     **train,
 ) -> dict:
     """Fit whatever this combo still needs, encode, and score one retrieval column.
 
-    ``train_label`` supervises learn-y. ``eval_label`` is only the kNN partition.
+    ``train_y`` supervises learn-y. ``eval_y`` is only the kNN partition.
     A cached combo is loaded and scored without encoding again, unless
-    ``overwrite`` is set. Changing ``eval_label`` or ``top_k_eval`` does not
-    refit. ``label_col`` is the older name for ``train_label``.
+    ``overwrite`` is set. Changing ``eval_y`` or ``top_k_eval`` does not
+    refit.
     """
     from edit_encoder.learn_y.data import eval_column, label_column
 
-    if label_col is not None:
-        train_label = label_col
-    train_label = label_column(train_label)
+    if "label_col" in train:
+        train_y = train.pop("label_col")
+    if "train_label" in train:
+        train_y = train.pop("train_label")
+    if "eval_label" in train:
+        eval_y = train.pop("eval_label")
+    train_label = label_column(train_y)
     top_k_eval = _parse_top_k_eval(top_k_eval)
     base, crop, label = normalize(pretrained, image, y)
     mode = _dataset(mode)
@@ -278,7 +277,7 @@ def run(
     if label != NONE and base not in Y_BASES:
         raise ValueError(f"label-Y finetune is not set up for {base}. Choose one of {Y_BASES}.")
     columns = _diagnosis_frame(mode).columns
-    eval_label = eval_column(eval_label, columns)
+    eval_label = eval_column(eval_y, columns)
     trained = train_label if label != NONE else None
     print(
         f"[combo] {label_of(base, crop, label)} · {mode}"
@@ -314,8 +313,9 @@ def run(
             device=device, seed=seed, batch_size=batch_size, overwrite=overwrite,
             train_label=train_label, eval_label=eval_label, top_k_eval=top_k_eval, **train,
         )
-    report["train_label"] = trained
-    report["eval_label"] = eval_label
+    report.pop("eval_label", None)
+    report["train_y"] = trained
+    report["eval_y"] = eval_label
     report["reused"] = cached is not None
     return report
 
@@ -444,7 +444,7 @@ def _run_joint(
             "pretrained": base,
             "image": crop,
             "y": label,
-            "train_label": train_label,
+            "train_y": train_label,
             "base": base,
             "editor": f"image_editors_{crop}",
         },
@@ -554,7 +554,7 @@ def _score_rows(
         metrics[key] = rows
     return {
         "name": title,
-        "eval_label": col,
+        "eval_y": col,
         "top_k_eval": None if not top_k_eval else int(top_k_eval),
         "top_names": top_names,
         "metrics": metrics,
@@ -640,8 +640,14 @@ def _dataset(mode: str) -> str:
     return mode
 
 
-def _item(pretrained: str, image: str, y: str, mode: str) -> dict:
-    return {"pretrained": pretrained, "image": image, "y": y, "mode": mode}
+def _item(pretrained: str, image: str, y: str, mode: str, train_label: str = "y16") -> dict:
+    return {
+        "pretrained": pretrained,
+        "image": image,
+        "y": y,
+        "mode": mode,
+        "train_label": train_label,
+    }
 
 
 def _parse_viz_name(stem: str):
@@ -654,10 +660,21 @@ def _parse_viz_name(stem: str):
     return None
 
 
+def _split_grain(name: str) -> tuple[str, str] | None:
+    """Drop a trailing train grain. Old unsuffixed folders are not this scheme."""
+    for suffix, grain in (("-y_mid", "y_mid"), ("-y16", "y16"), ("-y3", "y3")):
+        if name.endswith(suffix):
+            return name[: -len(suffix)], grain
+    return None
+
+
 def _parse_learny_dir(name: str):
     if not name.startswith("learny-") or "-aug_" in name:
         return None
-    rest = name[len("learny-"):]
+    split = _split_grain(name[len("learny-"):])
+    if split is None:
+        return None
+    rest, train_label = split
     match = re.search(r"-top(\d+)dx$", rest)
     if match:
         top = int(match.group(1))
@@ -676,7 +693,7 @@ def _parse_learny_dir(name: str):
     rest = rest[: -(len(_Y_METHOD) + 1)]
     if rest not in PRETRAINED:
         return None
-    return rest, y_token(loss, top)
+    return rest, y_token(loss, top), train_label
 
 
 def _parse_image_dir(name: str):
@@ -694,12 +711,18 @@ def _parse_image_dir(name: str):
 
 def _parse_combo_dir(name: str):
     parts = name.split("--")
-    if len(parts) != 3:
+    if len(parts) != 4:
         return None
+    grain = {"y16": "y16", "y_mid": "y_mid", "y3": "y3"}.get(parts[3])
+    if grain is None:
+        return None
+    train_label = grain
+    parts = parts[:3]
     try:
-        return normalize(*parts)
+        base, crop, label = normalize(*parts)
     except ValueError:
         return None
+    return base, crop, label, train_label
 
 
 def _ensure_viz() -> None:

@@ -27,6 +27,7 @@ from reasonedit.encoders.images import load_rgb
 
 _BASE_COLUMNS = {
     "y16": "diagnosis (y16)",
+    "y_mid": "morphologic group (y_mid)",
     "y3": "benign / malignant",
     "x_skintype": "skin type",
     "demo_fitzpatrick_skintype": "Fitzpatrick",
@@ -65,6 +66,7 @@ def show(df, xy, idx, dist, *, encoder: str, layout: str, color: str = "y16", dr
     figure, marker = _figure(
         df, xy, idx, colors[color], draw_edges,
         title=f"{encoder} · {mode} · {layout}",
+        color_name=color,
     )
     thumbs = _thumbs(df)
     path = OUT / f"{encoder.strip().lower()}_{mode}_{layout.strip().lower()}.html"
@@ -110,7 +112,26 @@ def _paint(labels):
     return painted, [(lut[name], name) for name in ranked]
 
 
-def _figure(df, xy, idx, color, draw_edges, title):
+def _hover_texts(df, color_name: str = "y16") -> list[str]:
+    """Hover line: case id, the active color, then y16 when the color is something else."""
+    values = df[color_name].astype(str) if color_name in df.columns else None
+    diagnoses = df["y16"].astype(str) if "y16" in df.columns else None
+    texts = []
+    for i, row in enumerate(df.itertuples(index=False)):
+        lines = [f"<b>{html.escape(str(row.case_id))}</b>"]
+        if values is not None:
+            lines.append(html.escape(str(values.iloc[i])))
+        if color_name != "y16" and diagnoses is not None:
+            lines.append(html.escape(str(diagnoses.iloc[i])))
+        lines.append(
+            f"{html.escape(str(row.x_skintype))} · {html.escape(str(row.x_location))}"
+        )
+        lines.append(f"patient {html.escape(str(row.patient_id))}")
+        texts.append("<br>".join(lines))
+    return texts
+
+
+def _figure(df, xy, idx, color, draw_edges, title, color_name: str = "y16"):
     figure = go.Figure()
     if draw_edges:
         xs, ys = _segments(xy, idx)
@@ -119,16 +140,7 @@ def _figure(df, xy, idx, color, draw_edges, title):
             line=dict(color="rgba(170,170,170,0.5)", width=0.7),
             hoverinfo="skip", showlegend=False,
         ))
-    text = [
-        "<b>{}</b><br>{}<br>{} · {}<br>patient {}".format(
-            html.escape(str(row.case_id)),
-            html.escape(str(row.y16)),
-            html.escape(str(row.x_skintype)),
-            html.escape(str(row.x_location)),
-            html.escape(str(row.patient_id)),
-        )
-        for row in df.itertuples(index=False)
-    ]
+    text = _hover_texts(df, color_name)
     figure.add_trace(go.Scatter(
         x=xy[:, 0], y=xy[:, 1], mode="markers",
         marker=dict(color=color, size=_BASE, opacity=0.92),
@@ -190,11 +202,27 @@ def _thumbs(df, size=144):
     return jpegs
 
 
-def _marks(row, other) -> str:
+def _field(row, column: str) -> str:
+    index = getattr(row, "index", None)
+    if index is not None and column in index:
+        return str(row[column])
+    fields = getattr(row, "_fields", None)
+    if fields is not None and column in fields:
+        return str(getattr(row, column))
+    return ""
+
+
+def _marks(row, other, color: str = "y16") -> str:
     bits = []
-    if str(row.y16) == str(other.y16) and str(row.y16) != "unknown":
+    if color != "y16":
+        left = _field(row, color)
+        if left and left == _field(other, color) and left.lower() not in ("unknown", "nan", "none", ""):
+            bits.append("same " + COLUMNS.get(color, color))
+    diagnosis = _field(row, "y16")
+    if diagnosis and diagnosis == _field(other, "y16") and diagnosis != "unknown":
         bits.append("same diagnosis")
-    if str(row.patient_id) == str(other.patient_id) and str(row.patient_id) != "unknown":
+    patient = _field(row, "patient_id")
+    if patient and patient == _field(other, "patient_id") and patient != "unknown":
         bits.append("same patient")
     if not bits:
         return ""
@@ -210,7 +238,7 @@ def _page(figure, marker, df, thumbs, idx, dist, colors, legends, color, xy) -> 
             neighbors.append({
                 "i": int(neighbor),
                 "dist": f"{float(distance):.1f}",
-                "mark": _marks(row, other),
+                "mark": _marks(row, other, color),
             })
         points.append({
             "src": "data:image/jpeg;base64," + base64.b64encode(thumbs[i]).decode(),
@@ -218,6 +246,7 @@ def _page(figure, marker, df, thumbs, idx, dist, colors, legends, color, xy) -> 
             "y": float(xy[i, 1]),
             "case_id": str(row.case_id),
             "y16": html.escape(str(row.y16)),
+            "label": html.escape(str(df.iloc[i][color])) if color in df.columns else html.escape(str(row.y16)),
             "skin": html.escape(str(row.x_skintype)),
             "site": html.escape(str(row.x_location)),
             "neighbors": neighbors,
@@ -287,12 +316,17 @@ function legend(name) {
 function card(slot, point, caption) {
   return `<figure id="card-${slot}"><img src="${point.src}"><figcaption>${caption}</figcaption></figure>`;
 }
+function pointCaption(point) {
+  const value = point.label || point.y16;
+  const diagnosis = point.label && point.label !== point.y16 ? `<br>${point.y16}` : "";
+  return `<b>${point.case_id}</b><br>${value}${diagnosis}<br>${point.skin} · ${point.site}`;
+}
 function render(i) {
   const point = DATA.points[i];
-  const head = `<b>${point.case_id}</b><br>${point.y16}<br>${point.skin} · ${point.site}`;
+  const head = pointCaption(point);
   const neighbors = point.neighbors.map((neighbor, rank) => {
     const other = DATA.points[neighbor.i];
-    return card(rank + 1, other, `${neighbor.dist} · <b>${other.case_id}</b><br>${other.y16}<br>${other.skin} · ${other.site}${neighbor.mark}`);
+    return card(rank + 1, other, `${neighbor.dist} · ${pointCaption(other)}${neighbor.mark}`);
   }).join("");
   document.getElementById("panel").innerHTML = `<div class="row">${card(0, point, head)}${neighbors}</div>`;
 }

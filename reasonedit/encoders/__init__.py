@@ -108,11 +108,24 @@ _LEARNY_LOSSES = ("infonce", "supcon")
 
 
 def _learny_spec(name: str):
-    """``learny-panderm-last_block-infonce-top3dx``, etc."""
+    """``learny-panderm-last_block-infonce-top3dx-y16``. The grain is ``y16``, ``y_mid``, or ``y3``."""
     key = name.lower().strip()
     if not key.startswith("learny-"):
         return None
     body = key[len("learny-"):]
+    label_col = None
+    for suffix, grain in (("-y_mid", "y_mid"), ("-y16", "y16"), ("-y3", "y3")):
+        if body.endswith(suffix):
+            label_col = grain
+            body = body[: -len(suffix)]
+            break
+    if label_col is None:
+        return None
+    aug = None
+    aug_at = body.rfind("-aug_")
+    if aug_at != -1:
+        aug = body[aug_at + len("-aug_"):]
+        body = body[:aug_at]
     # strip optional -topNdx suffix
     top_k = None
     tm = _TOPK_RE.search(body)
@@ -133,6 +146,10 @@ def _learny_spec(name: str):
             spec["top_k"] = top_k
         if loss is not None:
             spec["loss"] = loss
+        if aug:
+            spec["aug"] = aug
+        if label_col is not None:
+            spec["label_col"] = label_col
         return spec
 
     for method in _LEARNY_FIXED:

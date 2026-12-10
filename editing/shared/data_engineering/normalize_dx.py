@@ -115,6 +115,15 @@ _ABBREV = {
     "blk": "benign lichenoid keratosis",
     "lplk": "lichenoid keratosis",
     "deratofibroma": "dermatofibroma",          # typo
+    "caricnoma": "carcinoma",                   # typo
+    "neevus": "nevus",                          # typo
+    "verrucus": "verruca",                      # typo
+    "aimp": "atypical intraepidermal melanocytic proliferation",
+    "afk": "atypical fibroxanthoma",
+    "afxs": "atypical fibroxanthoma",
+    "ppd": "pigmented purpuric dermatosis",
+    "grovers": "grover disease",
+    "grover's": "grover disease",
 }
 
 # Normalized (lowercased, abbrev-expanded) substring -> y16 canonical label.
@@ -131,8 +140,13 @@ _Y16_RULES = [
     ("sebaceous carcinoma",                "Other Malignant"),
     ("angiosarcoma",                       "Other Malignant"),
     ("merkel cell",                        "Other Malignant"),
+    ("kaposi sarcoma",                     "Other Malignant"),
+    ("lymphoma",                           "Other Malignant"),
+    ("atypical fibroxanthoma",             "Other Malignant"),
 
     # ── Melanocytic malignant ────────────────────────────────────────────
+    ("melanocytic proliferation",          "Melanocytic Lesion"),
+    ("melanocytic lesion",                 "Melanocytic Lesion"),
     ("melanoma",                           "Melanoma"),
 
     # ── Actinic / pre-malignant keratoses ────────────────────────────────
@@ -145,6 +159,7 @@ _Y16_RULES = [
     ("lichen planus-like keratosis",       "Seborrheic Keratosis"),
     ("lichenoid keratosis",                "Seborrheic Keratosis"),
     ("seborrheic keratosis",               "Seborrheic Keratosis"),
+    ("seborrheic keratoses",               "Seborrheic Keratosis"),
 
     # ── Melanocytic benign ───────────────────────────────────────────────
     ("dysplastic nevus",                   "Melanocytic Nevus"),
@@ -171,6 +186,13 @@ _Y16_RULES = [
     ("hemangioma",                         "Hemangioma"),
 
     # ── Other benign neoplasms ───────────────────────────────────────────
+    ("juvenile xanthogranuloma",           "Other Benign"),
+    ("xanthogranuloma",                    "Other Benign"),
+    ("sebaceous adenoma",                  "Other Benign"),
+    ("sebaceoma",                          "Other Benign"),
+    ("trichilemmoma",                      "Other Benign"),
+    ("syringoma",                          "Other Benign"),
+    ("xanthoma",                           "Other Benign"),
     ("neurofibroma",                       "Other Benign"),
     ("epidermal inclusion cyst",           "Other Benign"),
     ("epidermoid cyst",                    "Other Benign"),
@@ -185,6 +207,11 @@ _Y16_RULES = [
     ("molluscum",                          "Non-neoplastic"),
     ("herpes",                             "Non-neoplastic"),
     ("tinea",                              "Non-neoplastic"),
+    ("impetigo",                           "Non-neoplastic"),
+    ("ecthyma",                            "Non-neoplastic"),
+    ("demodicosis",                        "Non-neoplastic"),
+    ("fungal infection",                   "Non-neoplastic"),
+    ("abscess",                            "Non-neoplastic"),
     ("folliculitis",                       "Non-neoplastic"),
     ("furuncle",                           "Non-neoplastic"),
     ("pseudofolliculitis",                 "Non-neoplastic"),
@@ -199,6 +226,13 @@ _Y16_RULES = [
     ("dermatitis",                         "Non-neoplastic"),
     ("prurigo",                            "Non-neoplastic"),
     ("lichen simplex",                     "Non-neoplastic"),
+    ("vitiligo",                           "Non-neoplastic"),
+    ("granuloma annulare",                 "Non-neoplastic"),
+    ("grover disease",                     "Non-neoplastic"),
+    ("grover's disease",                   "Non-neoplastic"),
+    ("pigmented purpuric dermatosis",      "Non-neoplastic"),
+    ("purpuric dermatosis",                "Non-neoplastic"),
+    ("porokeratosis",                      "Non-neoplastic"),
 
     # ── Non-neoplastic: other ────────────────────────────────────────────
     ("arthropod bite",                     "Non-neoplastic"),
@@ -214,6 +248,18 @@ _Y16_RULES = [
     ("favre",                              "Non-neoplastic"),
     ("hair follicle",                      "Non-neoplastic"),
     ("inflammatory nodule",                "Non-neoplastic"),
+    ("inflammatory lesion",                "Non-neoplastic"),
+    ("inflammatory papule",                "Non-neoplastic"),
+    ("bruise",                             "Non-neoplastic"),
+    ("clavus",                             "Non-neoplastic"),
+    ("excoriation",                        "Non-neoplastic"),
+    ("telangiectasia",                     "Non-neoplastic"),
+    ("telangiectasias",                    "Non-neoplastic"),
+    ("hypopigmentation",                   "Non-neoplastic"),
+    ("hyperpigmentation",                  "Non-neoplastic"),
+    ("hypomelanosis",                      "Non-neoplastic"),
+    ("leukoplakia",                        "Non-neoplastic"),
+    ("morphea",                            "Non-neoplastic"),
 
     # ── Ambiguous / mixed ────────────────────────────────────────────────
     ("collision",                          "Unknown"),
@@ -283,6 +329,14 @@ def normalize(raw: str) -> NormDx:
     top1 = _first_component(cleaned) if multi else cleaned
     norm = _expand_abbrev(_clean(top1))
     y16 = _to_y16(norm)
+    if y16 is None and multi:
+        # The split may have broken an adjective pair ("inflamed/irritated SK").
+        # Try the whole string before giving up.
+        full_norm = _expand_abbrev(cleaned)
+        full_y16 = _to_y16(full_norm)
+        if full_y16 is not None:
+            y16 = full_y16
+            norm = full_norm
     return NormDx(
         raw=raw,
         norm=norm,

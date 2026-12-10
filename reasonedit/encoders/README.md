@@ -36,7 +36,7 @@ emb = enc.encode(pil_image)          # → torch.Tensor [1, 1024]
 | Name pattern | Description |
 |---|---|
 | `unpredemb-{base}-{objective}` | Base encoder + LoRA trained with self-supervised objective (jepa / dino / byol) |
-| `learny-{base}-{method}` | Base encoder + supervised diagnosis edit (linear / last_block / lora8 / lora16) |
+| `learny-{base}-{method}-...-{train_y}` | Base encoder + supervised diagnosis edit. The name ends with the training column: `y16`, `y_mid`, or `y3`. Example: `learny-panderm-last_block-infonce-top3dx-y16`. |
 
 `{base}` can be any of: `dinov2`, `panderm`, `biomedclip`, `monet`, `dermfm`.
 

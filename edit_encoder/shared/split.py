@@ -65,18 +65,45 @@ def build_split(frame, seed: int = 42) -> dict:
     }
 
 
-def describe(split: dict | None = None) -> str:
-    """One text table of images per diagnosis."""
+def describe(split: dict | None = None, frame=None, label_col: str = "y16") -> str:
+    """One text table of the shared split.
+
+    The split ids stay the y16 stratification. Pass ``frame`` and ``label_col``
+    to count those same images under the training label.
+    """
     split = split or get_split()
-    counts = split.get("counts") or {}
+    if frame is None:
+        counts = split.get("counts") or {}
+        header = "diagnosis"
+    else:
+        from edit_encoder.learn_y.data import label_column
+
+        header = label_column(label_col)
+        counts = _counts_by_label(split, frame, header)
     lines = [
         f"train {len(split['train'])}  val {len(split['val'])}  test {len(split['test'])}",
-        f"{'diagnosis':<36} {'train':>6} {'val':>6} {'test':>6}",
+        f"{header:<36} {'train':>6} {'val':>6} {'test':>6}",
     ]
     for label in sorted(counts, key=lambda name: -counts[name]["n"]):
         row = counts[label]
         lines.append(f"{label:<36} {row['train']:6d} {row['val']:6d} {row['test']:6d}")
     return "\n".join(lines)
+
+
+def _counts_by_label(split: dict, frame, label_col: str) -> dict:
+    """How the shared split ids fall under ``label_col``."""
+    if label_col not in frame.columns:
+        raise KeyError(f"{label_col} is not a column on the case table")
+    work = frame.drop_duplicates("case_id").copy()
+    work["case_id"] = work["case_id"].astype(str)
+    counts = {}
+    for part in ("train", "val", "test"):
+        labels = work.loc[work["case_id"].isin(set(split[part])), label_col].astype(str)
+        for label, n in labels.value_counts().items():
+            row = counts.setdefault(str(label), {"train": 0, "val": 0, "test": 0, "n": 0})
+            row[part] = int(n)
+            row["n"] += int(n)
+    return counts
 
 
 def _counts(n: int) -> tuple[int, int, int]:

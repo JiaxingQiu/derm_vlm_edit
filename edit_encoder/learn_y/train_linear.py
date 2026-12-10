@@ -77,9 +77,14 @@ def train_linear(config: LinearConfig) -> Path:
         return dest
     dest.parent.mkdir(parents=True, exist_ok=True)
 
-    frame, labels = filter_labels(cases("dscope"), top_k=config.top_k, label_col=config.label_col)
+    full = cases("dscope")
+    frame, labels = filter_labels(full, top_k=config.top_k, label_col=config.label_col)
     split = get_split(config.seed)
-    print("[learn_y/linear] shared split\n" + describe(split), flush=True)
+    print(
+        f"[learn_y/linear] shared split · {config.label_col}\n"
+        + describe(split, full, config.label_col),
+        flush=True,
+    )
     train_rows, val_rows = _rows(frame, split["train"]), _rows(frame, split["val"])
     if len(train_rows) < 2:
         raise RuntimeError(f"Only {len(train_rows)} labelled training images")

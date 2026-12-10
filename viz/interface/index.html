@@ -76,13 +76,14 @@
       <label>pretrained <select id="pretrained"></select></label>
       <label>edit image <select id="image"></select></label>
       <label>edit y <select id="y"></select></label>
+      <label title="Column the Y edit is trained on. This picks the checkpoint. It does nothing when edit y is none.">train label <select id="train"></select></label>
       <label>mode <select id="mode"></select></label>
       <label>layout <select id="layout"></select></label>
       <button id="run" type="button">Run</button>
     </div>
     <div class="row">
-      <label>color <select id="color"></select></label>
-      <label>top K eval <input id="topk" value="3" size="4" title="Most common y16 diagnoses. Empty scores every diagnosis."></label>
+      <label title="Retrieval partition. Changes the dot colors. Click Score to recompute the tables. Does not retrain.">color <select id="color"></select></label>
+      <label>top K eval <input id="topk" value="3" size="4" title="Most common values of the color column. Empty scores every class."></label>
       <button id="score" type="button">Score</button>
     </div>
   </header>
@@ -594,6 +595,7 @@
         y: document.getElementById("y").value,
         mode: document.getElementById("mode").value,
         layout: document.getElementById("layout").value,
+        train_label: document.getElementById("train").value,
         color: document.getElementById("color").value,
         top_k_eval: document.getElementById("topk").value,
       };
@@ -650,11 +652,15 @@
         const response = await fetch("/api/rescore", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ top_k_eval: document.getElementById("topk").value }),
+          body: JSON.stringify({
+            top_k_eval: document.getElementById("topk").value,
+            color: document.getElementById("color").value,
+          }),
         });
         const data = await response.json();
+        if (data.dx_table) renderDxTable(data.dx_table);
+        if (data.metrics) renderMetrics(data.metrics);
         if (data.error) { say(data.error, true); return; }
-        renderMetrics(data.metrics);
         say(data.status || "Rescored.");
       } catch (e) {
         say("Rescore failed: " + e.message, true);
@@ -712,7 +718,7 @@
     function renderDxTable(dx) {
       const el = document.getElementById("dx-table");
       if (!dx || !dx.rows || !dx.rows.length) { el.innerHTML = ""; return; }
-      const head = "<tr><th>diagnosis</th>" + dx.splits.map(s => "<th>" + s + "</th>").join("") + "</tr>";
+      const head = "<tr><th>" + (dx.header || "diagnosis") + "</th>" + dx.splits.map(s => "<th>" + s + "</th>").join("") + "</tr>";
       const body = dx.rows.map(row => {
         const cells = row.counts.map(c => "<td>" + c + "</td>").join("");
         return "<tr><td>" + row.name + "</td>" + cells + "</tr>";
@@ -729,8 +735,10 @@
       if (data.error) return;
       colors = data.colors; column = name;
       document.getElementById("legend").innerHTML = data.legend;
-      Plotly.restyle("plot", { "marker.color": [data.colors] }, [data.marker]);
-      if (pinned >= 0) drawLines(pinned);
+      const style = { "marker.color": [data.colors] };
+      if (data.texts) style.text = [data.texts];
+      Plotly.restyle("plot", style, [data.marker]);
+      if (pinned >= 0) preview(pinned);
     });
 
     window.addEventListener("resize", () => { if (pinned >= 0) drawLines(pinned); });
@@ -744,6 +752,7 @@
       fillGrouped(document.getElementById("y"), meta.y_edits, "none");
       fill(document.getElementById("mode"), meta.modes.map(n => [n, n]), "dscope");
       fill(document.getElementById("layout"), meta.layouts.map(n => [n, n]), "umap");
+      fill(document.getElementById("train"), Object.entries(meta.train_labels || {y16: "y16", y_mid: "y_mid", y3: "y3"}), "y16");
       fill(document.getElementById("color"), Object.entries(meta.columns), "y16");
       say(meta.ready.length + " cached combos. " + meta.pretrained.length + " pretrained encoders, " + meta.image_edits.length + " image edits, " + meta.modes.length + " modes.");
     }).catch(err => say("Failed to load metadata: " + err, true));

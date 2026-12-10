@@ -23,18 +23,13 @@ def label_column(name: str | None) -> str:
     """Canonical supervision column. ``ymid`` is accepted as ``y_mid``."""
     key = _column_key(name, default="y16")
     if key not in LABEL_COLUMNS:
-        raise ValueError(f"train label must be one of {LABEL_COLUMNS}, got {name!r}")
+        raise ValueError(f"train_y must be one of {LABEL_COLUMNS}, got {name!r}")
     return key
 
 
 def grain_suffix(name: str | None) -> str:
-    """Checkpoint suffix for a supervision grain. y16 keeps the existing name."""
-    grain = label_column(name)
-    if grain == "y16":
-        return ""
-    if grain == "y_mid":
-        return "ymid"
-    return grain
+    """Cache suffix. The same string as ``train_y``: ``y16``, ``y_mid``, or ``y3``."""
+    return label_column(name)
 
 
 def eval_column(name: str | None, columns) -> str:
@@ -43,7 +38,7 @@ def eval_column(name: str | None, columns) -> str:
     lookup = {str(column).strip().lower().replace("-", "_"): column for column in columns}
     if key not in lookup:
         raise ValueError(
-            f"eval label {name!r} is not a column on the case table. "
+            f"eval_y {name!r} is not a column on the case table. "
             f"Diagnosis grains: {', '.join(LABEL_COLUMNS)}."
         )
     return str(lookup[key])

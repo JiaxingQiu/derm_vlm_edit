@@ -1,9 +1,12 @@
-"""One geometry from three independent choices.
+"""One geometry from three independent choices, then one retrieval score.
 
 ``pretrained`` is the frozen encoder.
 ``image`` is ``none``, ``center``, ``yolo_lesion``, or ``malvil``.
 ``y`` is ``none`` (frozen encoder), or ``{loss}_all`` / ``{loss}_top{k}``,
 for example ``infonce_all`` or ``infonce_top3``.
+``train_label`` is the column that learn-y supervises (``y16``, ``y_mid``, ``y3``).
+``eval_label`` is the column the kNN tables use. It can be any case column
+and does not change the cached embeddings.
 Label-Y always finetunes the last transformer block, so the block is not
 part of the name. Augmentation is not part of it either.
 
@@ -101,7 +104,7 @@ def y_menu() -> list[dict]:
     return groups
 
 
-def model_name(pretrained: str, y: str | None = None) -> str:
+def model_name(pretrained: str, y: str | None = None, label_col: str = "y16") -> str:
     """Encoder id used to encode images. Frozen name, or the learn_y checkpoint name."""
     base, _, label = normalize(pretrained, NONE, y)
     spec = parse_y(label)
@@ -109,12 +112,18 @@ def model_name(pretrained: str, y: str | None = None) -> str:
         return base
     from edit_encoder.learn_y.encoder import encoder_name
 
-    return encoder_name(base, spec["method"], spec["top_k"], spec["loss"])
+    return encoder_name(base, spec["method"], spec["top_k"], spec["loss"], label_col=label_col)
 
 
-def combo_key(pretrained: str, image: str, y: str) -> str:
+def combo_key(pretrained: str, image: str, y: str, train_label: str = "y16") -> str:
+    from edit_encoder.learn_y.data import grain_suffix
+
     base, crop, label = normalize(pretrained, image, y)
-    return f"{base}--{crop}--{label}"
+    key = f"{base}--{crop}--{label}"
+    suffix = grain_suffix(train_label)
+    if suffix:
+        key = f"{key}--{suffix}"
+    return key
 
 
 def label_of(pretrained: str, image: str, y: str) -> str:
@@ -122,7 +131,7 @@ def label_of(pretrained: str, image: str, y: str) -> str:
     return f"{base} · {crop} · {label}"
 
 
-def locate(pretrained: str, image: str | None, y: str | None, mode: str) -> Path | None:
+def locate(pretrained: str, image: str | None, y: str | None, mode: str, train_label: str = "y16") -> Path | None:
     """Cache file or run folder for this combo, or None when it has not been written."""
     base, crop, label = normalize(pretrained, image, y)
     mode = _dataset(mode)
@@ -131,7 +140,7 @@ def locate(pretrained: str, image: str | None, y: str | None, mode: str) -> Path
         return path if path.is_file() else None
     if mode != "dscope":
         return None
-    folder = _folder(base, crop, label)
+    folder = _folder(base, crop, label, train_label)
     embeddings = folder / f"{mode}_embeddings.npy"
     case_ids = folder / f"{mode}_case_ids.npy"
     if embeddings.is_file() and case_ids.is_file():
@@ -139,14 +148,14 @@ def locate(pretrained: str, image: str | None, y: str | None, mode: str) -> Path
     return None
 
 
-def boxes_path(pretrained: str, image: str | None, y: str | None = None) -> Path | None:
+def boxes_path(pretrained: str, image: str | None, y: str | None = None, train_label: str = "y16") -> Path | None:
     """Bounding-box table for an image editor, if that run wrote one."""
     base, crop, label = normalize(pretrained, image, y)
     if crop == NONE:
         return None
     candidates = []
     if label != NONE:
-        candidates.append(run_dir("combo", combo_key(base, crop, label)) / "boxes.csv")
+        candidates.append(run_dir("combo", combo_key(base, crop, label, train_label)) / "boxes.csv")
     candidates.append(run_dir("unlearn", f"image_editors_{crop}-{base}") / "boxes.csv")
     for path in candidates:
         if path.is_file():
@@ -154,7 +163,7 @@ def boxes_path(pretrained: str, image: str | None, y: str | None = None) -> Path
     return None
 
 
-def load(df, pretrained: str, image: str | None = None, y: str | None = None):
+def load(df, pretrained: str, image: str | None = None, y: str | None = None, train_label: str = "y16"):
     """Embeddings aligned with ``df``, or None when that combo is not cached."""
     import numpy as np
 
@@ -166,7 +175,7 @@ def load(df, pretrained: str, image: str | None = None, y: str | None = None):
         from utils.embed import load as load_viz
 
         return load_viz(df, base)
-    folder = locate(base, crop, label, mode)
+    folder = locate(base, crop, label, mode, train_label=train_label)
     if folder is None:
         return None
     try:
@@ -240,14 +249,25 @@ def run(
     seed: int = 42,
     batch_size: int = 32,
     overwrite: bool = False,
+    train_label: str = "y16",
+    eval_label: str = "y16",
+    top_k_eval: int | None = 3,
+    label_col: str | None = None,
     **train,
 ) -> dict:
-    """Fit whatever this combo still needs, encode, and print kNN diagnosis scores.
+    """Fit whatever this combo still needs, encode, and score one retrieval column.
 
+    ``train_label`` supervises learn-y. ``eval_label`` is only the kNN partition.
     A cached combo is loaded and scored without encoding again, unless
-    ``overwrite`` is set. The viz page calls this with ``overwrite=False``
-    only when the embedding file is missing.
+    ``overwrite`` is set. Changing ``eval_label`` or ``top_k_eval`` does not
+    refit. ``label_col`` is the older name for ``train_label``.
     """
+    from edit_encoder.learn_y.data import eval_column, label_column
+
+    if label_col is not None:
+        train_label = label_col
+    train_label = label_column(train_label)
+    top_k_eval = _parse_top_k_eval(top_k_eval)
     base, crop, label = normalize(pretrained, image, y)
     mode = _dataset(mode)
     if mode != "dscope" and (crop != NONE or label != NONE):
@@ -257,33 +277,52 @@ def run(
         )
     if label != NONE and base not in Y_BASES:
         raise ValueError(f"label-Y finetune is not set up for {base}. Choose one of {Y_BASES}.")
-    print(f"[combo] {label_of(base, crop, label)} · {mode}", flush=True)
-    cached = None if overwrite else locate(base, crop, label, mode)
+    columns = _diagnosis_frame(mode).columns
+    eval_label = eval_column(eval_label, columns)
+    trained = train_label if label != NONE else None
+    print(
+        f"[combo] {label_of(base, crop, label)} · {mode}"
+        + (f" · train={train_label}" if trained else "")
+        + f" · eval={eval_label}"
+        + (f" · top {top_k_eval}" if top_k_eval else " · every class"),
+        flush=True,
+    )
+    cached = None if overwrite else locate(base, crop, label, mode, train_label=train_label)
     if cached is not None:
         print(f"[combo] reusing {cached}")
-        report = _score_cached(base, crop, label, mode, cached)
-        report["reused"] = True
-        return report
-    if crop == NONE and label == NONE:
-        report = _run_pretrained(base, mode, device=device, batch_size=batch_size, overwrite=overwrite)
+        report = _score_cached(
+            base, crop, label, mode, cached, eval_label=eval_label, top_k_eval=top_k_eval,
+        )
+    elif crop == NONE and label == NONE:
+        report = _run_pretrained(
+            base, mode, device=device, batch_size=batch_size, overwrite=overwrite,
+            eval_label=eval_label, top_k_eval=top_k_eval,
+        )
     elif label == NONE:
         report = _run_image(
             base, crop, device=device, seed=seed, batch_size=batch_size, overwrite=overwrite,
+            eval_label=eval_label, top_k_eval=top_k_eval,
         )
     elif crop == NONE:
         report = _run_y(
-            base, label, device=device, seed=seed, batch_size=batch_size, overwrite=overwrite, **train,
+            base, label, device=device, seed=seed, batch_size=batch_size, overwrite=overwrite,
+            train_label=train_label, eval_label=eval_label, top_k_eval=top_k_eval, **train,
         )
     else:
         report = _run_joint(
             base, crop, label,
-            device=device, seed=seed, batch_size=batch_size, overwrite=overwrite, **train,
+            device=device, seed=seed, batch_size=batch_size, overwrite=overwrite,
+            train_label=train_label, eval_label=eval_label, top_k_eval=top_k_eval, **train,
         )
-    report["reused"] = False
+    report["train_label"] = trained
+    report["eval_label"] = eval_label
+    report["reused"] = cached is not None
     return report
 
 
-def _run_pretrained(base: str, mode: str, *, device, batch_size: int, overwrite: bool) -> dict:
+def _run_pretrained(
+    base: str, mode: str, *, device, batch_size: int, overwrite: bool, eval_label: str, top_k_eval: int | None,
+) -> dict:
     import torch
 
     _ensure_viz()
@@ -302,16 +341,21 @@ def _run_pretrained(base: str, mode: str, *, device, batch_size: int, overwrite:
         encoded,
         frame["case_id"].astype(str).tolist(),
         frame,
+        eval_label=eval_label,
+        top_k_eval=top_k_eval,
     )
     report.update(pretrained=base, image=NONE, y=NONE, mode=mode, cache=str(VIZ_CACHE / f"{base}_{mode}.npz"))
     return report
 
 
-def _run_image(base: str, crop: str, *, device, seed: int, batch_size: int, overwrite: bool) -> dict:
+def _run_image(
+    base: str, crop: str, *, device, seed: int, batch_size: int, overwrite: bool,
+    eval_label: str, top_k_eval: int | None,
+) -> dict:
     from edit_encoder.unlearn.editors import get_editor
 
     editor = get_editor(f"image_editors_{crop}")
-    checkpoint = editor.fit(
+    folder = editor.fit(
         encoder=base,
         device=device,
         seed=seed,
@@ -319,25 +363,25 @@ def _run_image(base: str, crop: str, *, device, seed: int, batch_size: int, over
         eval_batch=batch_size,
         overwrite=overwrite,
     )
-    report = editor.apply(
-        checkpoint=checkpoint,
-        encoder=base,
-        device=device,
-        seed=seed,
-        eval_batch=batch_size,
+    report = _score_cached(
+        base, crop, NONE, "dscope", folder, eval_label=eval_label, top_k_eval=top_k_eval,
     )
     report.update(pretrained=base, image=crop, y=NONE, mode="dscope")
     return report
 
 
-def _run_y(base: str, label: str, *, device, seed: int, batch_size: int, overwrite: bool, **train) -> dict:
+def _run_y(
+    base: str, label: str, *, device, seed: int, batch_size: int, overwrite: bool,
+    train_label: str = "y16", eval_label: str = "y16", top_k_eval: int | None = 3, **train,
+) -> dict:
     from edit_encoder.learn_y.editors import get_editor
 
     spec = parse_y(label)
     editor = get_editor(spec["method"])
-    fit_args = _fit_args(base, spec, device=device, seed=seed, batch_size=batch_size, overwrite=overwrite, **train)
+    fit_args = _fit_args(base, spec, device=device, seed=seed, batch_size=batch_size,
+                         overwrite=overwrite, label_col=train_label, **train)
     checkpoint = editor.fit(**fit_args)
-    report = editor.apply(
+    editor.apply(
         checkpoint=checkpoint,
         encoder=base,
         loss=spec["loss"],
@@ -346,6 +390,14 @@ def _run_y(base: str, label: str, *, device, seed: int, batch_size: int, overwri
         device=device,
         seed=seed,
         eval_batch=batch_size,
+        label_col=train_label,
+        score=False,
+    )
+    cached = locate(base, NONE, label, "dscope", train_label=train_label)
+    if cached is None:
+        raise RuntimeError(f"learn_y finished without cached embeddings for {model_name(base, label, train_label)}")
+    report = _score_cached(
+        base, NONE, label, "dscope", cached, eval_label=eval_label, top_k_eval=top_k_eval,
     )
     report.update(pretrained=base, image=NONE, y=label, mode="dscope")
     return report
@@ -360,6 +412,9 @@ def _run_joint(
     seed: int,
     batch_size: int,
     overwrite: bool,
+    train_label: str = "y16",
+    eval_label: str = "y16",
+    top_k_eval: int | None = 3,
     **train,
 ) -> dict:
     """Finetune on the raw images, then encode the cropped images with that checkpoint."""
@@ -373,14 +428,15 @@ def _run_joint(
     spec = parse_y(label)
     y_editor = get_y(spec["method"])
     y_editor.fit(**_fit_args(
-        base, spec, device=device, seed=seed, batch_size=batch_size, overwrite=overwrite, **train,
+        base, spec, device=device, seed=seed, batch_size=batch_size, overwrite=overwrite,
+        label_col=train_label, **train,
     ))
     kept = get_image(f"image_editors_{crop}").boxes(overwrite=overwrite)
     device = device or ("cuda" if torch.cuda.is_available() else "cpu")
-    encoded = _encode(kept, model_name(base, label), device, batch_size)
+    encoded = _encode(kept, model_name(base, label, label_col=train_label), device, batch_size)
     folder = save_embeddings(
         "combo",
-        combo_key(base, crop, label),
+        combo_key(base, crop, label, train_label),
         "dscope",
         encoded,
         kept["case_id"].astype(str).tolist(),
@@ -388,6 +444,7 @@ def _run_joint(
             "pretrained": base,
             "image": crop,
             "y": label,
+            "train_label": train_label,
             "base": base,
             "editor": f"image_editors_{crop}",
         },
@@ -400,12 +457,14 @@ def _run_joint(
         kept["case_id"].astype(str).tolist(),
         _diagnosis_frame("dscope"),
         baseline=_baseline_rows(base, "dscope"),
+        eval_label=eval_label,
+        top_k_eval=top_k_eval,
     )
     report.update(pretrained=base, image=crop, y=label, mode="dscope", cache=str(folder))
     return report
 
 
-def _fit_args(base, spec, *, device, seed, batch_size, overwrite, **train) -> dict:
+def _fit_args(base, spec, *, device, seed, batch_size, overwrite, label_col="y16", **train) -> dict:
     args = dict(
         encoder=base,
         loss=spec["loss"],
@@ -415,6 +474,7 @@ def _fit_args(base, spec, *, device, seed, batch_size, overwrite, **train) -> di
         seed=seed,
         batch_size=batch_size,
         overwrite=overwrite,
+        label_col=label_col,
     )
     for key in ("lr", "epochs", "patience", "temperature"):
         if train.get(key) is not None:
@@ -422,7 +482,19 @@ def _fit_args(base, spec, *, device, seed, batch_size, overwrite, **train) -> di
     return args
 
 
-def _score_cached(base: str, crop: str, label: str, mode: str, path: Path) -> dict:
+def _parse_top_k_eval(value) -> int | None:
+    if value is None or isinstance(value, bool):
+        return None
+    text = str(value).strip().lower()
+    if text in {"", "none", "all"}:
+        return None
+    count = int(text)
+    return None if count < 1 else count
+
+
+def _score_cached(
+    base: str, crop: str, label: str, mode: str, path: Path, *, eval_label: str, top_k_eval: int | None,
+) -> dict:
     if path.is_file():
         embeddings, case_ids = _read_npz(path)
     else:
@@ -433,33 +505,60 @@ def _score_cached(base: str, crop: str, label: str, mode: str, path: Path) -> di
         case_ids,
         _diagnosis_frame(mode),
         baseline=None if crop == NONE and label == NONE else _baseline_rows(base, mode),
+        eval_label=eval_label,
+        top_k_eval=top_k_eval,
     )
     report.update(pretrained=base, image=crop, y=label, mode=mode, cache=str(path))
     return report
 
 
-def _score_rows(title: str, embeddings, case_ids, frame, baseline=None) -> dict:
+def _score_rows(
+    title: str, embeddings, case_ids, frame, baseline=None, *, eval_label: str = "y16", top_k_eval: int | None = 3,
+) -> dict:
     import numpy as np
 
+    from edit_encoder.learn_y.data import eval_column, known_mask
     from edit_encoder.shared.eval import print_table, retrieval_metrics
     from edit_encoder.shared.split import get_split
 
+    col = eval_column(eval_label, frame.columns)
     split = get_split()
-    grains = [col for col in ("y16", "y_mid", "y3") if col in frame.columns]
-    base_emb, base_ids = baseline if baseline is not None else (None, None)
-    for col in grains:
-        aligned, labels, ids = _align(embeddings, case_ids, frame, col)
-        known = np.array([str(label).lower() != "unknown" for label in labels])
-        rows = _split_scores(aligned, labels, ids, known, split, retrieval_metrics)
-        scope = f"known {col}"
-        if base_emb is not None:
-            base_aligned, base_labels, base_case_ids = _align(base_emb, base_ids, frame, col)
-            base_known = np.array([str(label).lower() != "unknown" for label in base_labels])
-            print_table(title.split(" · ")[0] + " raw", scope, _split_scores(
-                base_aligned, base_labels, base_case_ids, base_known, split, retrieval_metrics,
-            ))
+    aligned, labels, ids = _align(embeddings, case_ids, frame, col)
+    known = known_mask(labels)
+    base_pack = None
+    if baseline is not None:
+        base_emb, base_ids = baseline
+        base_aligned, base_labels, base_case_ids = _align(base_emb, base_ids, frame, col)
+        base_pack = (base_aligned, base_labels, base_case_ids, known_mask(base_labels))
+
+    subsets = [("all", known, f"all {col}")]
+    top_names = None
+    if top_k_eval:
+        present = labels[known]
+        if len(present):
+            values, counts = np.unique(present, return_counts=True)
+            top_names = values[np.argsort(-counts)][: int(top_k_eval)].astype(str).tolist()
+            subsets.insert(0, ("top", known & np.isin(labels, top_names), f"top {len(top_names)} {col}: " + ", ".join(top_names)))
+
+    metrics = {}
+    raw_title = title.split(" · ")[0] + " raw"
+    for key, mask, scope in subsets:
+        if base_pack is not None:
+            base_aligned, base_labels, base_case_ids, base_known = base_pack
+            base_mask = base_known if key == "all" else base_known & np.isin(base_labels, top_names)
+            raw_rows = _split_scores(base_aligned, base_labels, base_case_ids, base_mask, split, retrieval_metrics)
+            print_table(raw_title, scope, raw_rows)
+            metrics[f"raw_{key}"] = raw_rows
+        rows = _split_scores(aligned, labels, ids, mask, split, retrieval_metrics)
         print_table(title, scope, rows)
-    return {"name": title}
+        metrics[key] = rows
+    return {
+        "name": title,
+        "eval_label": col,
+        "top_k_eval": None if not top_k_eval else int(top_k_eval),
+        "top_names": top_names,
+        "metrics": metrics,
+    }
 
 
 def _split_scores(embeddings, labels, ids, known, split, retrieval_metrics) -> dict:
@@ -524,14 +623,14 @@ def _read_folder(folder: Path, mode: str):
     return embeddings, case_ids
 
 
-def _folder(base: str, crop: str, label: str) -> Path:
+def _folder(base: str, crop: str, label: str, train_label: str = "y16") -> Path:
     if crop == NONE and label == NONE:
         raise ValueError("the frozen combo lives in viz/.cache, not a run folder")
     if label == NONE:
         return run_dir("unlearn", f"image_editors_{crop}-{base}")
     if crop == NONE:
-        return run_dir("learn_y", model_name(base, label))
-    return run_dir("combo", combo_key(base, crop, label))
+        return run_dir("learn_y", model_name(base, label, label_col=train_label))
+    return run_dir("combo", combo_key(base, crop, label, train_label))
 
 
 def _dataset(mode: str) -> str:

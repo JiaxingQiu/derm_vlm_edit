@@ -69,11 +69,11 @@ def encoder_name(
     if aug:
         name += f"-aug_{str(aug).lower().strip()}"
     if label_col is not None:
-        from edit_encoder.learn_y.data import label_column
+        from edit_encoder.learn_y.data import grain_suffix
 
-        grain = label_column(label_col)
-        if grain != "y16":
-            name += "-ymid" if grain == "y_mid" else f"-{grain}"
+        suffix = grain_suffix(label_col)
+        if suffix:
+            name += f"-{suffix}"
     return name
 
 

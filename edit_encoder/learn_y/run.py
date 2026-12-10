@@ -40,15 +40,22 @@ def main():
     parser.add_argument("--overwrite", action="store_true")
     parser.add_argument("--device", default=None)
     parser.add_argument("--aug", default=None, choices=["mixup", "mixup_adapt", "interp_pixel"])
-    parser.add_argument("--label-col", default="y16", help="y16, y_mid, or y3")
+    parser.add_argument("--label-col", default="y16", help="training label: y16, y_mid, or y3")
+    parser.add_argument("--eval-col", default=None, help="retrieval column; default is the training label")
+    parser.add_argument(
+        "--top-k-eval",
+        default="unset",
+        help="K most common eval classes in the first table. 0 scores every class only.",
+    )
     args = parser.parse_args()
     device = _device(args.device or ("cuda" if torch.cuda.is_available() else "cpu"))
     method = args.method.lower().strip()
+    eval_col = args.eval_col or args.label_col
 
     print(
         f"[learn_y] {device}  encoder={args.encoder}  method={method}  loss={args.loss}"
         + (f"  aug={args.aug}" if args.aug else "")
-        + (f"  label={args.label_col}" if args.label_col != "y16" else ""),
+        + f"  train={args.label_col}  eval={eval_col}",
         flush=True,
     )
 
@@ -80,7 +87,20 @@ def main():
         loss=args.loss,
         aug=args.aug,
         label_col=args.label_col,
+        eval_col=args.eval_col,
+        top_k_eval=_top_k_eval(args.top_k_eval),
     )
+
+
+def _top_k_eval(value: str):
+    text = str(value).strip().lower()
+    if text == "unset":
+        from edit_encoder.learn_y.eval import _UNSET
+
+        return _UNSET
+    if text in {"", "0", "none", "all"}:
+        return None
+    return int(text)
 
 
 if __name__ == "__main__":

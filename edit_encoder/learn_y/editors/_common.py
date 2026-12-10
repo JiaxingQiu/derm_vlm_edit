@@ -9,6 +9,9 @@ from __future__ import annotations
 from pathlib import Path
 
 
+_OMITTED = object()
+
+
 class LearnYEditor:
     direction = "learn_y"
 
@@ -66,12 +69,14 @@ class LearnYEditor:
         top_k: int | None = None,
         aug: str | None = None,
         label_col: str = "y16",
+        eval_col: str | None = None,
+        top_k_eval=_OMITTED,
+        score: bool = True,
         **_ignored,
     ) -> dict:
         from edit_encoder.learn_y.eval import evaluate
 
-        return evaluate(
-            encoder,
+        kwargs = dict(
             method=self.name,
             loss=loss,
             checkpoint=checkpoint,
@@ -81,4 +86,9 @@ class LearnYEditor:
             top_k=top_k,
             aug=aug,
             label_col=label_col,
+            eval_col=eval_col,
+            score=score,
         )
+        if top_k_eval is not _OMITTED:
+            kwargs["top_k_eval"] = top_k_eval
+        return evaluate(encoder, **kwargs)

@@ -35,6 +35,7 @@ from edit_encoder.shared.split import get_split
 from edit_encoder.unlearn.train import N_TRAIN, N_VAL, _device
 
 _KS = (1, 5, 10)
+_UNSET = object()
 
 
 def evaluate(
@@ -53,8 +54,19 @@ def evaluate(
     top_k: int | None = None,
     aug: str | None = None,
     label_col: str = "y16",
+    eval_col: str | None = None,
+    top_k_eval=_UNSET,
+    score: bool = True,
 ) -> dict:
-    from edit_encoder.learn_y.data import label_column
+    """Encode the edited model and, unless ``score`` is false, score ``eval_col``.
+
+    ``label_col`` selects the checkpoint. It is the column the editor was
+    trained on. ``eval_col`` is the retrieval partition. Omit it to score the
+    training column. ``top_k`` is the training class cap and stays part of the
+    checkpoint name. ``top_k_eval`` is the class cap of the first score table.
+    Omit it to reuse ``top_k``. ``None`` scores every class and skips that table.
+    """
+    from edit_encoder.learn_y.data import eval_column, known_mask, label_column
 
     encoder = encoder.lower().strip()
     method = method.lower().strip()
@@ -66,16 +78,39 @@ def evaluate(
     )
     frame = cases("dscope").sort_values("case_id").reset_index(drop=True)
     del n_train, n_val
-    if label_col not in frame.columns:
-        raise KeyError(f"{label_col} is not a column on the case table")
-    labels = frame[label_col].astype(str).to_numpy()
-    known = np.array([label.lower() != "unknown" for label in labels])
-    topk_names = _topk_names(frame.loc[known], top_k, label_col)
-    in_topk = np.isin(labels, topk_names) if topk_names is not None else known
-
+    name = encoder_name(encoder, method, top_k, loss, aug, label_col)
     model = LearnYEncoder(base=encoder, objective=method, checkpoint=path, alpha=1.0, device=device)
     print(f"[learn_y] encoding {len(frame)} images")
     embeddings = _encode(model, frame["path"].tolist(), batch_size=batch_size)
+
+    folder = None
+    if cache:
+        folder = save_embeddings(
+            "learn_y",
+            name,
+            "dscope",
+            embeddings,
+            frame["case_id"].astype(str).tolist(),
+            meta={"base": encoder, "checkpoint": str(path),
+                  "top_k": None if top_k is None else int(top_k),
+                  "aug": aug, "label_col": label_col},
+        )
+        print(f"[learn_y] cached {folder}")
+    if not score:
+        return {
+            "encoder": encoder,
+            "label_col": label_col,
+            "name": name,
+            "checkpoint": str(path),
+            "cache": None if folder is None else str(folder),
+        }
+
+    score_col = label_col if eval_col is None else eval_column(eval_col, frame.columns)
+    subset = top_k if top_k_eval is _UNSET else top_k_eval
+    labels = frame[score_col].astype(str).to_numpy()
+    known = known_mask(labels)
+    topk_names = _topk_names(labels, known, subset)
+    in_topk = np.isin(labels, topk_names) if topk_names is not None else known
 
     split = get_split(seed)
     stems = frame["case_id"].astype(str)
@@ -98,43 +133,33 @@ def evaluate(
         if int(among.sum()) > 1:
             top_orig = retrieval_metrics(orig[among], labels[all_masks["test"]][among], ks)
 
-    name = encoder_name(encoder, method, top_k, loss, aug, label_col)
     report = {
         "encoder": encoder,
         "label_col": label_col,
+        "eval_col": score_col,
         "name": name,
         "checkpoint": str(path),
         "seed": int(seed),
         "top_k": None if top_k is None else int(top_k),
+        "top_k_eval": None if subset is None else int(subset),
         "aug": aug,
         "all_orig": all_orig,
         "all_after": all_after,
     }
+    if folder is not None:
+        report["cache"] = str(folder)
     if top_orig is not None:
         report["topk_orig"] = top_orig
         report["topk_after"] = top_after
+        report["top_names"] = topk_names
 
     if topk_names is not None:
         rows = {"orig": top_orig}
         rows.update(top_after)
-        print_table(name, f"top {len(topk_names)}", rows, ks)
+        print_table(name, f"top {len(topk_names)} {score_col}", rows, ks)
     all_rows = {"orig": all_orig}
     all_rows.update(all_after)
-    print_table(name, "all", all_rows, ks)
-
-    if cache:
-        folder = save_embeddings(
-            "learn_y",
-            encoder_name(encoder, method, top_k, loss, aug, label_col),
-            "dscope",
-            embeddings,
-            frame["case_id"].astype(str).tolist(),
-            meta={"base": encoder, "checkpoint": str(path),
-                  "top_k": None if top_k is None else int(top_k),
-                  "aug": aug},
-        )
-        report["cache"] = str(folder)
-        print(f"[learn_y] cached {folder}")
+    print_table(name, f"all {score_col}", all_rows, ks)
 
     out = path.parent / "knn.json"
     out.write_text(json.dumps(report, indent=2))
@@ -142,11 +167,15 @@ def evaluate(
     return report
 
 
-def _topk_names(known, top_k: int | None, label_col: str = "y16"):
-    """Diagnosis names the trainer kept, or None when every known diagnosis is used."""
+def _topk_names(labels, known, top_k: int | None):
+    """Most common classes in ``labels``, or None when every known class is scored."""
     if top_k is None:
         return None
-    counts = known[label_col].astype(str).value_counts()
+    import pandas as pd
+
+    counts = pd.Series(np.asarray(labels)[np.asarray(known)]).astype(str).value_counts()
+    if counts.empty:
+        return None
     return counts.index[: int(top_k)].astype(str).tolist()
 
 
@@ -192,9 +221,15 @@ def _parse():
     parser.add_argument("--ks", default="5,10,20")
     parser.add_argument("--device", default=None)
     parser.add_argument("--no-cache", action="store_true")
-    parser.add_argument("--top-k", type=int, default=None, help="first kNN table uses the top-K training diagnoses; embeddings cover every image")
+    parser.add_argument("--top-k", type=int, default=None, help="training class cap, also the default first-table cap when --top-k-eval is omitted")
     parser.add_argument("--aug", default=None, choices=["mixup", "mixup_adapt", "interp_pixel"])
-    parser.add_argument("--label-col", default="y16", help="y16, y_mid, or y3")
+    parser.add_argument("--label-col", default="y16", help="training label: y16, y_mid, or y3")
+    parser.add_argument("--eval-col", default=None, help="retrieval column; default is the training label")
+    parser.add_argument(
+        "--top-k-eval",
+        default="unset",
+        help="K most common eval classes in the first table. 0 scores every class only. Omit to reuse --top-k.",
+    )
     args = parser.parse_args()
     ks = tuple(int(part) for part in args.ks.split(",") if part.strip())
     return evaluate(
@@ -211,7 +246,18 @@ def _parse():
         top_k=args.top_k,
         aug=args.aug,
         label_col=args.label_col,
+        eval_col=args.eval_col,
+        top_k_eval=_parse_top_k_eval(args.top_k_eval),
     )
+
+
+def _parse_top_k_eval(value: str):
+    text = str(value).strip().lower()
+    if text == "unset":
+        return _UNSET
+    if text in {"", "0", "none", "all"}:
+        return None
+    return int(text)
 
 
 if __name__ == "__main__":

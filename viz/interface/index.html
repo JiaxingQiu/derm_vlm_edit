@@ -14,7 +14,7 @@
     #status { padding: 0 16px 8px; color: #444; }
     #status.error { color: #a32020; }
     #legend { padding: 0 16px 8px; }
-    #metrics { padding: 8px 24px 16px; display: grid; grid-template-columns: auto auto; gap: 16px 32px; }
+    #metrics { padding: 8px 24px 16px; display: grid; gap: 16px 32px; }
     #metrics table { border-collapse: collapse; font: 12px ui-monospace, monospace; }
     #metrics caption { text-align: left; font: 12px sans-serif; color: #444; margin-bottom: 4px; }
     #metrics th, #metrics td { padding: 3px 8px; text-align: right; }
@@ -76,7 +76,9 @@
     <label>layout <select id="layout"></select></label>
     <label>color <select id="color"></select></label>
     <label>downsample <input id="downsample" placeholder="all" size="6"></label>
+    <label>top K eval <input id="topk" value="3" size="4" title="Most common y16 diagnoses. Empty scores every diagnosis."></label>
     <button id="run" type="button">Run</button>
+    <button id="score" type="button">Score</button>
   </header>
   <div id="status">Loading the list of cached embeddings.</div>
   <div id="legend"></div>
@@ -566,6 +568,7 @@
         layout: document.getElementById("layout").value,
         color: document.getElementById("color").value,
         downsample: document.getElementById("downsample").value,
+        top_k_eval: document.getElementById("topk").value,
       };
       try {
         const response = await fetch("/api/run", {
@@ -613,19 +616,34 @@
       }
     }
 
+    async function rescore() {
+      if (!plotted) { say("Run a view first.", true); return; }
+      say("Rescoring cached embeddings.");
+      try {
+        const response = await fetch("/api/rescore", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ top_k_eval: document.getElementById("topk").value }),
+        });
+        const data = await response.json();
+        if (data.error) { say(data.error, true); return; }
+        renderMetrics(data.metrics);
+        say(data.status || "Rescored.");
+      } catch (e) {
+        say("Rescore failed: " + e.message, true);
+      }
+    }
+
     function renderMetrics(metrics) {
       const el = document.getElementById("metrics");
       if (!metrics || !metrics.tables || !metrics.tables.length) { el.innerHTML = ""; return; }
       const tbls = metrics.tables;
-      /* pair tables for bold-best.
-         4 tables [base-topk, base-all, cur-topk, cur-all]: pairs (0,2) and (1,3).
-         2 tables [base, cur]: pair (0,1). */
-      const pairs = [];
-      if (tbls.length === 4) { pairs.push([0, 2], [1, 3]); }
-      else if (tbls.length === 2) { pairs.push([0, 1]); }
+      const pairs = metrics.pairs || [];
+      const nCols = metrics.n_cols || 1;
+      el.style.gridTemplateColumns = "auto ".repeat(nCols).trim();
 
-      /* build lookup: for each pair, row name -> {col -> [valA, valB]} */
-      const pairBest = {};  /* key: "pairIdx:rowName:colIdx" -> 0 or 1 (which table wins) */
+      /* bold the winning cell in each column pair (row 0 vs row 1) */
+      const pairBest = {};
       pairs.forEach(([a, b], pi) => {
         const mapA = {}; tbls[a].rows.forEach(r => { mapA[r.name] = r.values; });
         const mapB = {}; tbls[b].rows.forEach(r => { mapB[r.name] = r.values; });
@@ -640,8 +658,11 @@
         });
       });
 
-      el.innerHTML = tbls.map((tbl, ti) => {
-        /* which pair does this table belong to, and is it side 0 or 1? */
+      let html = "";
+      if (metrics.note) {
+        html += "<p style='grid-column:1 / -1; margin:0; font:12px sans-serif; color:#444'>" + metrics.note + "</p>";
+      }
+      html += tbls.map((tbl, ti) => {
         let pi = -1, side = -1;
         pairs.forEach(([a, b], idx) => { if (ti === a) { pi = idx; side = 0; } if (ti === b) { pi = idx; side = 1; } });
 
@@ -658,6 +679,7 @@
         }).join("");
         return "<table><caption>" + tbl.caption + "</caption><thead>" + head + "</thead><tbody>" + body + "</tbody></table>";
       }).join("");
+      el.innerHTML = html;
     }
 
     function renderDxTable(dx) {
@@ -686,6 +708,7 @@
 
     window.addEventListener("resize", () => { if (pinned >= 0) drawLines(pinned); });
     document.getElementById("run").addEventListener("click", run);
+    document.getElementById("score").addEventListener("click", rescore);
 
     /* ── init ── */
     fetch("/api/meta").then(r => r.json()).then(meta => {
@@ -693,9 +716,7 @@
       fill(document.getElementById("mode"), meta.modes.map(n => [n, n]), "dscope");
       fill(document.getElementById("layout"), meta.layouts.map(n => [n, n]), "umap");
       fill(document.getElementById("color"), Object.entries(meta.columns), "y16");
-      const ready = meta.ready.map(i => i.encoder + " " + i.mode).join(", ");
-      const waiting = meta.waiting.map(i => i.encoder + " " + i.mode).join(", ");
-      say("Cached: " + (ready || "none") + (waiting ? ". Still encoding: " + waiting : "."));
+      say(meta.ready.length + " cached, " + meta.waiting.length + " pending. " + meta.encoders.length + " encoders, " + meta.modes.length + " image modes.");
     }).catch(err => say("Failed to load metadata: " + err, true));
   </script>
 </body>

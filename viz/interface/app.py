@@ -52,6 +52,7 @@ _view = {
     "encoded": None,
     "xy": None,
     "encoder_name": None,
+    "boxes": None,  # {case_id: (x, y, w, h, thumb_w, thumb_h)} for image-editor encoders
 }
 _layouts: dict = {}
 _thumbs: dict = {}
@@ -158,6 +159,7 @@ def run_stream(body: dict, send):
         return
     try:
         count = _count(body.get("downsample"), len(df))
+        top_k_eval = _parse_top_k(body.get("top_k_eval", 3))
     except ValueError as exc:
         send(json.dumps({"error": str(exc)}))
         return
@@ -189,9 +191,12 @@ def run_stream(body: dict, send):
         df, xy, idx, colors_arr, layout == "knn",
         title=f"{encoder} · {mode} · {layout}",
     )
+    boxes = _load_boxes(encoder)
+    _thumbs.clear()  # clear cached thumbnails when switching encoder
     _view.update(df=df, idx=idx, dist=dist, marker=marker, color=color,
                  encoded=encoded, xy=np.asarray(xy, dtype=np.float64),
-                 encoder_name=encoder)
+                 encoder_name=encoder, boxes=boxes,
+                 full_df=full_df, full_encoded=full_encoded, mode=mode)
     table = purity(df, idx).set_index("attribute")
     diagnosis = table.loc["y16"]
     skin = table.loc["x_skintype"]
@@ -204,7 +209,7 @@ def run_stream(body: dict, send):
         "Hover enlarges a dot and its neighbors. Click a dot to pin its thumbnails."
     )
     send(json.dumps({"progress": "Scoring retrieval on the cached embeddings."}))
-    metrics = _retrieval_table(encoder, mode, full_df, full_encoded)
+    metrics = _retrieval_table(encoder, mode, full_df, full_encoded, top_k_eval=top_k_eval)
     dx_table = _dx_distribution(full_df, mode)
     send(json.dumps({
         "done": True,
@@ -254,13 +259,26 @@ _METRIC_KS = (1, 5, 10)
 _BASE_ENCODERS = ("panderm", "dinov2", "biomedclip")
 
 
-def _retrieval_table(encoder: str, mode: str, df, encoded):
-    """Retrieval tables for the plotted encoder.
+def _parse_top_k(value) -> int | None:
+    """``top_k_eval`` from the interface. Empty or 0 scores every diagnosis."""
+    if value is None:
+        return 3
+    text = str(value).strip()
+    if text == "":
+        return None
+    if not text.isdigit():
+        raise ValueError("top K eval must be empty or a whole number")
+    count = int(text)
+    return None if count < 1 else count
 
-    Returns ``{"tables": [...]}``.  For edited encoders that have a base,
-    the pretrained base table is on the left.  When a learn_y cache has
-    ``top_k`` in meta.json, an extra top-k–only table is included so the
-    numbers match what the notebook prints.
+
+def _retrieval_table(encoder: str, mode: str, df, encoded, *, top_k_eval: int | None = 3):
+    """Before/after retrieval tables from cached embeddings.
+
+    ``top_k_eval`` keeps the most common known y16 diagnoses. The same
+    classes are scored for the pretrained encoder and the edited one.
+    Layout is two columns, before then after:
+    top row is the top-K subset, bottom row is every known diagnosis.
     """
     if mode != "dscope" or "y16" not in df.columns:
         return None
@@ -306,68 +324,97 @@ def _retrieval_table(encoder: str, mode: str, df, encoded):
     base = None if is_base else next(
         (name for name in _BASE_ENCODERS if name in encoder), None
     )
-
-    # read top_k from meta.json if available
-    top_k = _read_top_k(encoder)
-    topk_names = None
-    if top_k is not None:
-        import pandas as pd
-        counts = pd.Series(labels[known]).value_counts()
-        topk_names = counts.index[:int(top_k)].tolist()
-
-    # 2-col grid: top row = pretrained, bottom row = tuned.
-    # Order: [base-topk, base-all, cur-topk, cur-all] so the grid fills
-    # (0,0)=base-topk  (0,1)=base-all
-    # (1,0)=cur-topk   (1,1)=cur-all
-    # Bold pairs: (0,2) for topk and (1,3) for all.
     base_encoded = None
     if base is not None:
         from utils.embed import load as _load_embed
         base_encoded = _load_embed(df, base)
 
-    base_tables = []
-    cur_tables = []
+    import pandas as pd
+    counts = pd.Series(labels[known]).value_counts()
+    topk_names = None
+    if top_k_eval is not None and len(counts):
+        topk_names = counts.index[: int(top_k_eval)].astype(str).tolist()
 
-    if topk_names is not None:
+    # Grid layout: columns = [all, top-K], rows = [pretrained, edited]
+    # Each cell is a table dict or None.
+    # pairs mark which cells to bold-compare (same column, row 0 vs row 1).
+    has_base = base_encoded is not None
+
+    in_topk = None
+    if topk_names:
         in_topk = np.isin(labels, topk_names)
-        if base_encoded is not None:
-            t = _score_all(base_encoded, labels, known & in_topk,
-                           f"{base} (pretrained) · top {top_k}")
-            if t:
-                base_tables.append(t)
-        t = _score_all(encoded, labels, known & in_topk,
-                       f"{encoder} · top {top_k}")
-        if t:
-            cur_tables.append(t)
 
-    if base_encoded is not None:
-        t = _score_all(base_encoded, labels, known, f"{base} (pretrained)")
-        if t:
-            base_tables.append(t)
-    t = _score_all(encoded, labels, known, encoder)
-    if t:
-        cur_tables.append(t)
+    # row 1: pretrained (only when the selected encoder is not already a base)
+    base_all = None
+    base_topk = None
+    if has_base:
+        base_all = _score_all(base_encoded, labels, known, f"{base} (pretrained) · all")
+        if in_topk is not None:
+            base_topk = _score_all(base_encoded, labels, known & in_topk,
+                                   f"{base} (pretrained) · top {len(topk_names)}")
 
-    tables = base_tables + cur_tables
+    # row 2 (or row 1 for base encoders): the selected encoder
+    cur_all = _score_all(encoded, labels, known, f"{encoder} · all")
+    cur_topk = None
+    if in_topk is not None:
+        cur_topk = _score_all(encoded, labels, known & in_topk,
+                              f"{encoder} · top {len(topk_names)}")
 
-    return {"tables": tables} if tables else None
+    # Assemble into a flat list; record (row, col) positions for the grid.
+    # Grid has n_cols = 1 or 2 depending on whether top-K is requested.
+    n_cols = 2 if topk_names else 1
+    tables = []
+    grid = {}  # slot -> index in tables
+
+    def _add(table, slot):
+        if table is None:
+            return
+        grid[slot] = len(tables)
+        tables.append(table)
+
+    if has_base:
+        _add(base_all, (0, 0))
+        if topk_names:
+            _add(base_topk, (0, 1))
+    _add(cur_all, (1 if has_base else 0, 0))
+    if topk_names:
+        _add(cur_topk, (1 if has_base else 0, 1))
+
+    if not tables:
+        return None
+
+    # pairs: bold the better value in each column (pretrained vs edited)
+    pairs = []
+    for col in range(n_cols):
+        r0 = (0, col)
+        r1 = (1, col) if has_base else None
+        if r1 and r0 in grid and r1 in grid:
+            pairs.append([grid[r0], grid[r1]])
+
+    n_rows = 2 if has_base else 1
+    note = None
+    if topk_names:
+        note = f"Top {len(topk_names)} y16 by count: " + ", ".join(topk_names)
+    return {"tables": tables, "pairs": pairs, "note": note, "n_cols": n_cols, "n_rows": n_rows}
 
 
-def _read_top_k(encoder: str):
-    """Read top_k from the cache meta.json, if it exists."""
+def rescore(top_k_eval) -> dict:
+    """Recompute retrieval tables on the embeddings already loaded for the plot."""
+    full_df = _view.get("full_df")
+    full_encoded = _view.get("full_encoded")
+    encoder = _view.get("encoder_name")
+    mode = _view.get("mode")
+    if full_df is None or full_encoded is None or encoder is None:
+        return {"error": "Run a view first."}
     try:
-        from edit_encoder.shared.cache import CACHE_ROOT
-        import json as _json
-        for direction in ("learn_y", "unlearn"):
-            meta_path = CACHE_ROOT / direction / encoder / "meta.json"
-            if meta_path.exists():
-                meta = _json.loads(meta_path.read_text())
-                tk = meta.get("top_k")
-                if tk is not None:
-                    return int(tk)
-    except Exception:
-        pass
-    return None
+        k = _parse_top_k(top_k_eval)
+    except ValueError as exc:
+        return {"error": str(exc)}
+    metrics = _retrieval_table(encoder, mode, full_df, full_encoded, top_k_eval=k)
+    if metrics is None:
+        return {"error": "Retrieval scores are only available for dermoscopy embeddings with a diagnosis."}
+    label = "every diagnosis" if k is None else f"top {k}"
+    return {"metrics": metrics, "status": f"Rescored {encoder} on {label}. The plot is unchanged."}
 
 
 def recolor(name: str):
@@ -422,9 +469,14 @@ def _caption(row) -> str:
 
 
 def _fullimg(i: int) -> bytes:
-    """JPEG of the same short-edge resize the encoder receives."""
-    path = str(_view["df"].iloc[i]["path"])
+    """JPEG of the same short-edge resize the encoder receives, with box overlay if available."""
+    df = _view["df"]
+    path = str(df.iloc[i]["path"])
+    case_id = str(df.iloc[i]["case_id"])
     image = load_rgb(path)
+    boxes = _view.get("boxes")
+    if boxes and case_id in boxes:
+        image = _draw_box_on_image(image, boxes[case_id])
     buffer = io.BytesIO()
     image.save(buffer, format="JPEG", quality=85)
     image.close()
@@ -503,17 +555,61 @@ def reembed(jpeg_bytes: bytes) -> dict:
     }
 
 
+def _load_boxes(encoder: str) -> dict | None:
+    """Load bounding boxes for an image-editor encoder, or None."""
+    if not encoder.startswith("image_editors_"):
+        return None
+    import pandas as pd
+    try:
+        from edit_encoder.shared.cache import run_dir
+        folder = run_dir("unlearn", encoder)
+        csv = folder / "boxes.csv"
+        if not csv.is_file():
+            return None
+        table = pd.read_csv(csv)
+        if not {"case_id", "x", "y", "w", "h", "thumb_w", "thumb_h", "ok"}.issubset(table.columns):
+            return None
+        boxes = {}
+        for row in table.itertuples(index=False):
+            if int(row.ok) == 1:
+                boxes[str(row.case_id)] = (int(row.x), int(row.y), int(row.w), int(row.h),
+                                           int(row.thumb_w), int(row.thumb_h))
+        return boxes if boxes else None
+    except Exception:
+        return None
+
+
+def _draw_box_on_image(image: Image.Image, box: tuple) -> Image.Image:
+    """Draw a green bounding box, rescaled from detection thumbnail coords to the displayed size."""
+    from PIL import ImageDraw
+    bx, by, bw, bh, tw, th = box
+    iw, ih = image.size
+    sx, sy = iw / tw, ih / th
+    rx, ry = int(bx * sx), int(by * sy)
+    rw, rh = int(bw * sx), int(bh * sy)
+    draw = ImageDraw.Draw(image)
+    lw = max(2, min(iw, ih) // 80)
+    draw.rectangle([rx, ry, rx + rw, ry + rh], outline="#00ff00", width=lw)
+    return image
+
+
 def _jpeg(i: int) -> bytes:
-    path = str(_view["df"].iloc[i]["path"])
-    cached = _thumbs.get(path)
+    df = _view["df"]
+    path = str(df.iloc[i]["path"])
+    case_id = str(df.iloc[i]["case_id"])
+    boxes = _view.get("boxes")
+    cache_key = (path, _view.get("encoder_name"))
+    cached = _thumbs.get(cache_key)
     if cached is None:
         image = load_rgb(path)
         image.thumbnail((256, 256))
+        if boxes and case_id in boxes:
+            image = _draw_box_on_image(image, boxes[case_id])
         buffer = io.BytesIO()
         image.save(buffer, format="JPEG", quality=75)
         image.close()
         cached = buffer.getvalue()
-        _thumbs[path] = cached
+        _thumbs[cache_key] = cached
     return cached
 
 
@@ -557,6 +653,15 @@ class Handler(BaseHTTPRequestHandler):
             jpeg_bytes = self.rfile.read(length)
             result = reembed(jpeg_bytes)
             self._json(result)
+            return
+        if url == "/api/rescore":
+            length = int(self.headers.get("Content-Length", "0"))
+            try:
+                body = json.loads(self.rfile.read(length) or b"{}")
+            except json.JSONDecodeError:
+                self._json({"error": "could not read the request"})
+                return
+            self._json(rescore(body.get("top_k_eval", 3)))
             return
         if url != "/api/run":
             self.send_error(404)

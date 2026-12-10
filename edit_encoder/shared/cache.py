@@ -7,8 +7,8 @@
         meta.json
 
 ``name`` is what the interface dropdown shows, for example
-``learny-panderm-last_block`` or ``residualize-panderm``. The interface reads
-the embedding files. It does not load the weights.
+``learny-panderm-last_block-infonce-top3dx`` or ``residualize_ols-panderm``.
+The interface reads the embedding files. It does not load the weights.
 """
 
 from __future__ import annotations
@@ -68,11 +68,11 @@ def load_embeddings(name: str, mode: str):
 
 
 def cached_names() -> list[str]:
-    """Encoder names that already have an embedding file."""
+    """Encoder names that have plottable dscope embeddings."""
     if not CACHE_ROOT.is_dir():
         return []
     names = []
     for folder in sorted(CACHE_ROOT.glob("*/*")):
-        if folder.is_dir() and any(folder.glob("*_embeddings.npy")):
+        if folder.is_dir() and (folder / "dscope_embeddings.npy").is_file():
             names.append(folder.name)
     return names

@@ -44,7 +44,7 @@ from edit_encoder.combo import (  # noqa: E402
 from reasonedit.encoders.images import load_rgb  # noqa: E402
 from utils.cases import MODES, cases  # noqa: E402
 from utils.geom import LAYOUTS, knn, project, purity  # noqa: E402
-from utils.plot import COLUMNS, _BASE, _FOCUS, _NEAR, _figure, _marks, _paint  # noqa: E402
+from utils.plot import COLUMNS, _BASE, _FOCUS, _NEAR, _figure, _marks, _paint, rank_labels  # noqa: E402
 
 INDEX = HERE / "index.html"
 _PLOTLY_PKG = Path(pio.__file__).resolve().parents[1] / "package_data" / "plotly.min.js"
@@ -291,8 +291,8 @@ def _dx_distribution(df, mode: str):
     masks = {}
     for part in splits:
         masks[part] = ids.isin(set(split[part])).to_numpy()
-    # count per diagnosis per split, ordered by total descending
-    all_dx = labels.value_counts().index.tolist()
+    # Same order as the plot colors: most common diagnosis first.
+    all_dx = rank_labels(labels.tolist())
     rows = []
     for dx in all_dx:
         is_dx = (labels == dx).to_numpy()

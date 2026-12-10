@@ -91,17 +91,23 @@ def _display(path):
         pass
 
 
+def rank_labels(labels) -> list[str]:
+    """Most common label first. Ties break alphabetically, the same way as the count table."""
+    counts: dict[str, int] = {}
+    for label in labels:
+        counts[str(label)] = counts.get(str(label), 0) + 1
+    return sorted(counts, key=lambda name: (-counts[name], name))
+
+
 def _paint(labels):
-    names = sorted({label for label in labels if label != "unknown"})
-    lut = {name: _PALETTE[i % len(_PALETTE)] for i, name in enumerate(names)}
+    ranked = rank_labels(labels)
+    colored = [name for name in ranked if name != "unknown"]
+    lut = {name: _PALETTE[i % len(_PALETTE)] for i, name in enumerate(colored)}
     lut["unknown"] = _UNKNOWN
-    painted = [lut[label] for label in labels]
-    if len(lut) > _LEGEND_LIMIT:
+    painted = [lut[str(label)] for label in labels]
+    if len(ranked) > _LEGEND_LIMIT:
         return painted, None
-    items = [(lut[name], name) for name in names]
-    if "unknown" in set(labels):
-        items.append((_UNKNOWN, "unknown"))
-    return painted, items
+    return painted, [(lut[name], name) for name in ranked]
 
 
 def _figure(df, xy, idx, color, draw_edges, title):

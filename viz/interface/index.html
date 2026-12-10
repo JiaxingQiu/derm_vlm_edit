@@ -7,7 +7,8 @@
   <style>
     * { box-sizing: border-box; }
     body { margin: 0; font: 14px sans-serif; color: #222; }
-    header { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: end; padding: 12px 16px; }
+    header { display: flex; flex-direction: column; gap: 10px; padding: 12px 16px 8px; }
+    header .row { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: end; }
     label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #444; }
     select, input { font: 14px sans-serif; padding: 4px 6px; }
     button { font: 14px sans-serif; padding: 6px 16px; cursor: pointer; }
@@ -71,15 +72,19 @@
 </head>
 <body>
   <header>
-    <label>pretrained <select id="pretrained"></select></label>
-    <label>edit image <select id="image"></select></label>
-    <label>edit y <select id="y"></select></label>
-    <label>mode <select id="mode"></select></label>
-    <label>layout <select id="layout"></select></label>
-    <label>color <select id="color"></select></label>
-    <label>top K eval <input id="topk" value="3" size="4" title="Most common y16 diagnoses. Empty scores every diagnosis."></label>
-    <button id="run" type="button">Run</button>
-    <button id="score" type="button">Score</button>
+    <div class="row">
+      <label>pretrained <select id="pretrained"></select></label>
+      <label>edit image <select id="image"></select></label>
+      <label>edit y <select id="y"></select></label>
+      <label>mode <select id="mode"></select></label>
+      <label>layout <select id="layout"></select></label>
+      <button id="run" type="button">Run</button>
+    </div>
+    <div class="row">
+      <label>color <select id="color"></select></label>
+      <label>top K eval <input id="topk" value="3" size="4" title="Most common y16 diagnoses. Empty scores every diagnosis."></label>
+      <button id="score" type="button">Score</button>
+    </div>
   </header>
   <div id="status">Loading the list of cached embeddings.</div>
   <div id="legend"></div>

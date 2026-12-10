@@ -30,7 +30,7 @@ from reasonedit.encoders import get_image_encoder
 from reasonedit.encoders.images import load_rgb
 
 from edit_encoder.learn_y.augment import balance_summary, normalize, setup
-from edit_encoder.learn_y.data import filter_labels
+from edit_encoder.learn_y.data import filter_labels, label_column
 from edit_encoder.learn_y.encoder import checkpoint_file, embed, vision_module
 from edit_encoder.learn_y.objectives import make_objective
 from edit_encoder.shared.lora import adapter_parameters, attach, save
@@ -57,22 +57,25 @@ class TrainConfig:
     overwrite: bool = False
     top_k: int | None = None
     aug: str | None = None
+    label_col: str = "y16"
 
 
 def train(config: TrainConfig) -> Path:
     _seed(config.seed)
     config.encoder = config.encoder.lower().strip()
+    config.label_col = label_column(config.label_col)
     device = _device(config.device)
     method = f"lora{config.rank}"
     config.aug = normalize(config.aug)
     destination = Path(config.checkpoint) if config.checkpoint else checkpoint_file(
         config.encoder, method=method, top_k=config.top_k, loss=config.loss, aug=config.aug,
+        label_col=config.label_col,
     )
     if destination.is_file() and not config.overwrite:
         print(f"[learn_y] using cached adapter {destination}")
         return destination
 
-    frame, labels = filter_labels(cases("dscope"), top_k=config.top_k)
+    frame, labels = filter_labels(cases("dscope"), top_k=config.top_k, label_col=config.label_col)
     split = get_split(config.seed)
     print("[learn_y] shared split\n" + describe(split), flush=True)
     train_rows, val_rows = _rows(frame, split["train"]), _rows(frame, split["val"])
@@ -89,16 +92,16 @@ def train(config: TrainConfig) -> Path:
         optimizer, T_max=max(config.epochs, 1), eta_min=config.lr * 0.01,
     )
     print(
-        f"[learn_y] {config.encoder} {config.loss}  diagnoses={len(labels)}  "
+        f"[learn_y] {config.encoder} {config.loss}  label={config.label_col}  diagnoses={len(labels)}  "
         f"train={len(train_rows)} val={len(val_rows)} batch={config.batch_size} device={device}"
         + (f" aug={config.aug}" if config.aug else "")
     )
     plan = None
     if config.aug:
-        plan = setup(config.aug, train_rows)
+        plan = setup(config.aug, train_rows, config.label_col)
         if plan.aug == "mixup":
             plan.load_bank(encoder, train_rows, max(int(config.batch_size), 1))
-        print(balance_summary(train_rows), flush=True)
+        print(balance_summary(train_rows, config.label_col), flush=True)
     history = {"epoch": [], "train": [], "val": [], "lr": []}
     best_val = float("inf")
     wait = 0
@@ -155,7 +158,7 @@ def _mean_loss(encoder, objective, rows, config, *, optimizer, plan=None) -> flo
     seen = 0
     for batch in batches:
         images = [load_rgb(row["path"]) for row in batch]
-        labels = [str(row["y16"]) for row in batch]
+        labels = [str(row[config.label_col]) for row in batch]
         paths = [row["path"] for row in batch]
         if plan is not None:
             images, labels = plan.add_images(images, labels, paths)
@@ -217,6 +220,7 @@ def _parse() -> TrainConfig:
     parser.add_argument("--overwrite", action="store_true")
     parser.add_argument("--top-k", type=int, default=None, help="keep only the top-K most prevalent diagnoses")
     parser.add_argument("--aug", default=None, choices=["mixup", "mixup_adapt", "interp_pixel"])
+    parser.add_argument("--label-col", default="y16", help="y16, y_mid, or y3")
     args = parser.parse_args()
     return TrainConfig(
         encoder=args.encoder,
@@ -235,6 +239,7 @@ def _parse() -> TrainConfig:
         overwrite=args.overwrite,
         top_k=args.top_k,
         aug=args.aug,
+        label_col=args.label_col,
     )
 
 

@@ -26,14 +26,21 @@ SHARED = PKG.parent / "shared"                                   # editing/share
 sys.path.insert(0, str(SHARED))
 
 import config as C
-from data_engineering.normalize_dx import match_y16, normalize
+from data_engineering.normalize_dx import Y16_TO_Y_MID, match_y16, match_y_mid, normalize
 from data_engineering.build_edit_set import build as build_edit_set
 
 sys.path.insert(0, str(C.DERM_EDIT_ROOT))
 
 
 def is_correct(pred_text: str, human_norm: str, human_y16, mode: str | None = None) -> bool:
-    """Match extracted top-1 to the human answer.  Delegates to match_y16()."""
+    """Match extracted top-1 to the human answer.
+
+    ``y_mid`` collapses the canonical human y16 through ``Y16_TO_Y_MID``.
+    Every other mode, including the default, keeps the existing y16 match.
+    """
+    if mode == "y_mid":
+        target = Y16_TO_Y_MID.get(human_y16) if human_y16 else None
+        return bool(target) and match_y_mid(pred_text, target)
     return match_y16(pred_text, human_y16) if human_y16 else False
 
 
@@ -125,7 +132,7 @@ def main():
     ap.add_argument("--model", required=True, choices=list(C.MODEL_SHORT_TO_ANNOT.keys()))
     ap.add_argument("--user", default=C.DEFAULT_USER)
     ap.add_argument("--rationale_mode", default=C.RATIONALE_MODE, choices=["edited_only", "final"])
-    ap.add_argument("--norm_answer", default=C.NORM_ANSWER, choices=["y16", "human"])
+    ap.add_argument("--norm_answer", default=C.NORM_ANSWER, choices=["y16", "y_mid", "human"])
     ap.add_argument("--subsample", type=int, default=0, help="0 = all edits")
     ap.add_argument("--max_new_tokens", type=int, default=C.MAX_NEW_TOKENS)
     args = ap.parse_args()

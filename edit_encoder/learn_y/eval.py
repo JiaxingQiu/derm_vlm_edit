@@ -52,19 +52,25 @@ def evaluate(
     cache: bool = True,
     top_k: int | None = None,
     aug: str | None = None,
+    label_col: str = "y16",
 ) -> dict:
+    from edit_encoder.learn_y.data import label_column
+
     encoder = encoder.lower().strip()
     method = method.lower().strip()
     aug = normalize(aug)
+    label_col = label_column(label_col)
     device = _device(device)
     path = Path(checkpoint) if checkpoint else checkpoint_file(
-        encoder, method=method, top_k=top_k, loss=loss, aug=aug,
+        encoder, method=method, top_k=top_k, loss=loss, aug=aug, label_col=label_col,
     )
     frame = cases("dscope").sort_values("case_id").reset_index(drop=True)
     del n_train, n_val
-    labels = frame["y16"].astype(str).to_numpy()
+    if label_col not in frame.columns:
+        raise KeyError(f"{label_col} is not a column on the case table")
+    labels = frame[label_col].astype(str).to_numpy()
     known = np.array([label.lower() != "unknown" for label in labels])
-    topk_names = _topk_names(frame.loc[known], top_k)
+    topk_names = _topk_names(frame.loc[known], top_k, label_col)
     in_topk = np.isin(labels, topk_names) if topk_names is not None else known
 
     model = LearnYEncoder(base=encoder, objective=method, checkpoint=path, alpha=1.0, device=device)
@@ -92,9 +98,10 @@ def evaluate(
         if int(among.sum()) > 1:
             top_orig = retrieval_metrics(orig[among], labels[all_masks["test"]][among], ks)
 
-    name = encoder_name(encoder, method, top_k, loss, aug)
+    name = encoder_name(encoder, method, top_k, loss, aug, label_col)
     report = {
         "encoder": encoder,
+        "label_col": label_col,
         "name": name,
         "checkpoint": str(path),
         "seed": int(seed),
@@ -118,7 +125,7 @@ def evaluate(
     if cache:
         folder = save_embeddings(
             "learn_y",
-            encoder_name(encoder, method, top_k, loss, aug),
+            encoder_name(encoder, method, top_k, loss, aug, label_col),
             "dscope",
             embeddings,
             frame["case_id"].astype(str).tolist(),
@@ -135,11 +142,11 @@ def evaluate(
     return report
 
 
-def _topk_names(known, top_k: int | None):
+def _topk_names(known, top_k: int | None, label_col: str = "y16"):
     """Diagnosis names the trainer kept, or None when every known diagnosis is used."""
     if top_k is None:
         return None
-    counts = known["y16"].astype(str).value_counts()
+    counts = known[label_col].astype(str).value_counts()
     return counts.index[: int(top_k)].astype(str).tolist()
 
 
@@ -187,6 +194,7 @@ def _parse():
     parser.add_argument("--no-cache", action="store_true")
     parser.add_argument("--top-k", type=int, default=None, help="first kNN table uses the top-K training diagnoses; embeddings cover every image")
     parser.add_argument("--aug", default=None, choices=["mixup", "mixup_adapt", "interp_pixel"])
+    parser.add_argument("--label-col", default="y16", help="y16, y_mid, or y3")
     args = parser.parse_args()
     ks = tuple(int(part) for part in args.ks.split(",") if part.strip())
     return evaluate(
@@ -202,6 +210,7 @@ def _parse():
         cache=not args.no_cache,
         top_k=args.top_k,
         aug=args.aug,
+        label_col=args.label_col,
     )
 
 

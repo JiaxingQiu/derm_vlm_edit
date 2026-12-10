@@ -36,6 +36,7 @@ def train(
     temperature: float = 0.07,
     top_k: int | None = None,
     aug: str | None = None,
+    label_col: str = "y16",
 ) -> Path:
     from edit_encoder.learn_y.augment import normalize
 
@@ -63,6 +64,7 @@ def train(
             overwrite=overwrite,
             device=device,
             top_k=top_k,
+            label_col=label_col,
         ))
 
     if mode == "last_block":
@@ -81,6 +83,7 @@ def train(
             device=device,
             top_k=top_k,
             aug=aug,
+            label_col=label_col,
         ))
 
     if lora_rank is not None:
@@ -100,6 +103,7 @@ def train(
             device=device,
             top_k=top_k,
             aug=aug,
+            label_col=label_col,
         ))
 
     raise ValueError(f"Unknown learn_y mode {mode!r}. Try: linear, last_block, lora8, lora16, ...")

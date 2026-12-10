@@ -31,11 +31,11 @@ def normalize(aug: str | None) -> str | None:
     return key
 
 
-def balance_summary(rows: list[dict]) -> str:
+def balance_summary(rows: list[dict], label_col: str = "y16") -> str:
     """How many synthetics each diagnosis receives."""
     counts: dict[str, int] = {}
     for row in rows:
-        label = str(row["y16"])
+        label = str(row[label_col])
         counts[label] = counts.get(label, 0) + 1
     top_label, top_n = max(counts.items(), key=lambda item: item[1])
     lines = []
@@ -58,14 +58,15 @@ class Balance:
     Each is a no-op for the other augmentation.
     """
 
-    def __init__(self, aug: str, rows: list[dict]):
+    def __init__(self, aug: str, rows: list[dict], label_col: str = "y16"):
         self.aug = aug
+        self.label_col = label_col
         self.by_label: dict[str, list[dict]] = {}
         self.slots: dict[str, list[int]] = {}
         self.quota: dict[str, int] = {}
         self.vectors: dict[str, torch.Tensor] = {}
         for index, row in enumerate(rows):
-            label = str(row["y16"])
+            label = str(row[label_col])
             self.by_label.setdefault(label, []).append(row)
             self.slots.setdefault(label, []).append(index)
         self.quota = _quota(self.by_label)
@@ -139,9 +140,9 @@ class Balance:
         return torch.cat([online, torch.stack(extra)], dim=0), list(labels) + extra_labels
 
 
-def setup(aug: str, rows: list[dict]) -> Balance:
+def setup(aug: str, rows: list[dict], label_col: str = "y16") -> Balance:
     """Build the balance plan once before the epoch loop."""
-    return Balance(aug, rows)
+    return Balance(aug, rows, label_col)
 
 
 def _quota(by_label: dict[str, list[dict]]) -> dict[str, int]:

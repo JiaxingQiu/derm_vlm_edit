@@ -20,17 +20,21 @@ rule-based normalizer (72 substring → class rules).  Design choices:
   name for the pathology class (`soft_normalize.ipynb`).
 - **y3.** The same y16 label collapses through `Y16_TO_Y3` into malignant,
   benign, or other. Unmapped text stays unscored.
+- **y_mid.** The same y16 label collapses through `Y16_TO_Y_MID` into the
+  5-class morphological grouping documented in
+  `editing/shared/data_engineering/README.md`. Unmapped text stays unscored.
 
 ## Files
 
 | File | Role |
 |---|---|
 | `soft_normalize.ipynb` | **Interactive notebook** — run this to inspect and produce the CSV |
-| `gt.py` | Load MIDAS ground-truth `y16` keyed by `case_id` |
+| `gt.py` | Load MIDAS ground-truth `y16`, `y3`, and derived `y_mid` keyed by `case_id` |
 | `llm_judge.py` | GPT-4o judge: does the free text match the pathology category? |
 | `tokens.py` | Azure OpenAI credentials (gitignored — create locally) |
 | `annotator_accuracy.ipynb` | Strict and lenient accuracy of corrections vs MIDAS y16 |
 | `annotator_accuracy_y3.ipynb` | Same tables on MIDAS y3 (malignant / benign / other) |
+| `annotator_accuracy_ymid.ipynb` | Same tables on y_mid (5 morphological classes) |
 | `extract.py` | Physician top-1 from `diagnosis_order` and the ranked slot |
 | `utils.py` | Scores that top-1 against MIDAS and builds the accuracy tables |
 

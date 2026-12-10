@@ -444,18 +444,21 @@ def _score_rows(title: str, embeddings, case_ids, frame, baseline=None) -> dict:
     from edit_encoder.shared.eval import print_table, retrieval_metrics
     from edit_encoder.shared.split import get_split
 
-    aligned, labels, ids = _align(embeddings, case_ids, frame)
-    known = np.array([label.lower() != "unknown" for label in labels])
     split = get_split()
-    rows = _split_scores(aligned, labels, ids, known, split, retrieval_metrics)
-    if baseline is not None:
-        base_emb, base_ids = baseline
-        base_aligned, base_labels, base_case_ids = _align(base_emb, base_ids, frame)
-        base_known = np.array([label.lower() != "unknown" for label in base_labels])
-        print_table(title.split(" · ")[0] + " raw", "known y16", _split_scores(
-            base_aligned, base_labels, base_case_ids, base_known, split, retrieval_metrics,
-        ))
-    print_table(title, "known y16", rows)
+    grains = [col for col in ("y16", "y_mid", "y3") if col in frame.columns]
+    base_emb, base_ids = baseline if baseline is not None else (None, None)
+    for col in grains:
+        aligned, labels, ids = _align(embeddings, case_ids, frame, col)
+        known = np.array([str(label).lower() != "unknown" for label in labels])
+        rows = _split_scores(aligned, labels, ids, known, split, retrieval_metrics)
+        scope = f"known {col}"
+        if base_emb is not None:
+            base_aligned, base_labels, base_case_ids = _align(base_emb, base_ids, frame, col)
+            base_known = np.array([str(label).lower() != "unknown" for label in base_labels])
+            print_table(title.split(" · ")[0] + " raw", scope, _split_scores(
+                base_aligned, base_labels, base_case_ids, base_known, split, retrieval_metrics,
+            ))
+        print_table(title, scope, rows)
     return {"name": title}
 
 
@@ -473,7 +476,7 @@ def _split_scores(embeddings, labels, ids, known, split, retrieval_metrics) -> d
     return rows
 
 
-def _align(embeddings, case_ids, frame):
+def _align(embeddings, case_ids, frame, label_col: str = "y16"):
     import numpy as np
 
     saved = [str(case_id) for case_id in case_ids]
@@ -481,7 +484,7 @@ def _align(embeddings, case_ids, frame):
     keep = [case_id in position for case_id in frame["case_id"].astype(str)]
     sub = frame.loc[keep]
     order = [position[case_id] for case_id in sub["case_id"].astype(str)]
-    labels = sub["y16"].astype(str).to_numpy()
+    labels = sub[label_col].astype(str).to_numpy()
     ids = sub["case_id"].astype(str).tolist()
     return np.asarray(embeddings, dtype=np.float32)[order], labels, ids
 

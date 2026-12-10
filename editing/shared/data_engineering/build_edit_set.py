@@ -49,8 +49,10 @@ def record_to_edit(rec: AnnotationRecord, rationale_mode: str) -> dict:
         "model_top1": rec.model_top1,
         "model_top1_norm": md.norm,
         "model_top1_y16": md.y16,
+        "model_top1_y_mid": md.y_mid,
         "human_top1_raw": rec.human_top1_raw,
         "human_top1_y16": nd.y16,
+        "human_top1_y_mid": nd.y_mid,
         "human_top1_is_multi": nd.is_multi,
         "diagnosis_order": rec.diagnosis_order,
         "n_reasoning_lines": len(rec.reasoning_lines),
@@ -63,6 +65,9 @@ def _keep_for_mode(e: dict, norm_answer: str) -> bool:
     """Keep the case if it is an error at this scoring grain."""
     if norm_answer == "y16":
         my, hy = e.get("model_top1_y16"), e.get("human_top1_y16")
+        return my is not None and hy is not None and my != hy
+    if norm_answer == "y_mid":
+        my, hy = e.get("model_top1_y_mid"), e.get("human_top1_y_mid")
         return my is not None and hy is not None and my != hy
     return bool(e.get("model_top1_norm") and e.get("answer")
                 and e["model_top1_norm"] != e["answer"])
@@ -105,6 +110,9 @@ def build(
         "human_top1_y16_counts": Counter(
             e["human_top1_y16"] or "<unmapped>" for e in edits
         ).most_common(),
+        "human_top1_y_mid_counts": Counter(
+            e.get("human_top1_y_mid") or "<unmapped>" for e in edits
+        ).most_common(),
         "model_top1_counts": Counter(e["model_top1"] for e in edits).most_common(),
     }
 
@@ -125,7 +133,7 @@ if __name__ == "__main__":
     ap.add_argument("--user", default=C.DEFAULT_USER)
     ap.add_argument("--model", default=C.DEFAULT_MODEL, choices=list(C.TARGET_MODELS))
     ap.add_argument("--rationale_mode", default=C.RATIONALE_MODE, choices=["final", "edited_only"])
-    ap.add_argument("--norm_answer", default=C.NORM_ANSWER, choices=["y16", "human"])
+    ap.add_argument("--norm_answer", default=C.NORM_ANSWER, choices=["y16", "y_mid", "human"])
     args = ap.parse_args()
 
     edits, summary = build(args.user, args.model, args.rationale_mode, norm_answer=args.norm_answer)

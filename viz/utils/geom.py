@@ -57,7 +57,7 @@ def purity(df: pd.DataFrame, idx: np.ndarray) -> pd.DataFrame:
     """
     rows = []
     n = len(df)
-    for column in META:
+    for column in [name for name in (*META, "y_mid") if name in df.columns]:
         labels = df[column].astype(str).to_numpy()
         matched = labels[idx] == labels[:, None]
         counts = pd.Series(labels).value_counts().to_numpy()

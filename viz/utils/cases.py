@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import sys
 from pathlib import Path
 
 import pandas as pd
@@ -40,10 +41,13 @@ def cases(mode: str) -> pd.DataFrame:
     if missing:
         print(f"[cases] {missing} {mode} images listed in the mapping are not on disk")
     df = df.loc[present].sort_values("case_id").reset_index(drop=True)
-    for column in META:
+    for column in (*META, "y_mid"):
         df[column] = df[column].fillna("unknown").astype(str)
     df = _join_ai_labels(df)
-    print(f"[cases] {len(df)} {mode} images, {df['y16'].nunique()} diagnoses")
+    print(
+        f"[cases] {len(df)} {mode} images, "
+        f"{df['y16'].nunique()} y16, {df['y_mid'].nunique()} y_mid"
+    )
     return df
 
 
@@ -107,6 +111,22 @@ def _join_ai_labels(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
+def _ymid_map() -> dict[str, str]:
+    """y16 -> y_mid from the project taxonomy. Loaded once."""
+    global _Y16_TO_Y_MID
+    if _Y16_TO_Y_MID is None:
+        path = REPO / "editing" / "shared" / "data_engineering" / "normalize_dx.py"
+        spec = importlib.util.spec_from_file_location("derm_normalize_dx", path)
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = module
+        spec.loader.exec_module(module)
+        _Y16_TO_Y_MID = module.Y16_TO_Y_MID
+    return _Y16_TO_Y_MID
+
+
+_Y16_TO_Y_MID: dict[str, str] | None = None
+
+
 def _mode(mode: str) -> str:
     mode = (mode or "").strip().lower()
     if mode not in MODES:
@@ -124,6 +144,10 @@ def _roots():
 
 def _meta(data_share) -> pd.DataFrame:
     midas = pd.read_parquet(data_share / "midas_share.parquet", columns=["lesion_id", *META])
+    # y16 may disagree inside one y_mid class. Keep that class only when y3 also agrees,
+    # so Other Benign versus Other Malignant stays unresolved.
+    ymid = _ymid_map()
+    midas["y_mid_raw"] = midas["y16"].map(ymid)
 
     def one(values: pd.Series) -> str:
         labels = {str(value) for value in values.dropna().unique()}
@@ -131,4 +155,14 @@ def _meta(data_share) -> pd.DataFrame:
             return next(iter(labels))
         return "unknown"
 
-    return midas.groupby("lesion_id", as_index=False)[list(META)].agg(one)
+    def sole(values: pd.Series) -> str:
+        labels = [value for value in values.dropna().unique().tolist() if isinstance(value, str)]
+        return labels[0] if len(labels) == 1 else "unknown"
+
+    collapsed = midas.groupby("lesion_id", as_index=False)[list(META)].agg(one)
+    grain = midas.groupby("lesion_id", as_index=False).agg(
+        y_mid=("y_mid_raw", sole),
+        y3_ok=("y3", lambda values: values.dropna().nunique() <= 1),
+    )
+    grain.loc[~grain["y3_ok"], "y_mid"] = "unknown"
+    return collapsed.merge(grain[["lesion_id", "y_mid"]], on="lesion_id", how="left")

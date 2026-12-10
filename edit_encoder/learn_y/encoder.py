@@ -59,6 +59,7 @@ def encoder_name(
     top_k: int | None = None,
     loss: str | None = None,
     aug: str | None = None,
+    label_col: str | None = None,
 ) -> str:
     name = f"learny-{base.lower().strip()}-{method}"
     if loss is not None:
@@ -67,6 +68,12 @@ def encoder_name(
         name += f"-top{int(top_k)}dx"
     if aug:
         name += f"-aug_{str(aug).lower().strip()}"
+    if label_col is not None:
+        from edit_encoder.learn_y.data import label_column
+
+        grain = label_column(label_col)
+        if grain != "y16":
+            name += "-ymid" if grain == "y_mid" else f"-{grain}"
     return name
 
 
@@ -76,8 +83,9 @@ def checkpoint_file(
     top_k: int | None = None,
     loss: str | None = None,
     aug: str | None = None,
+    label_col: str | None = None,
 ) -> Path:
-    return run_dir("learn_y", encoder_name(base, method, top_k, loss, aug)) / "adapter.pt"
+    return run_dir("learn_y", encoder_name(base, method, top_k, loss, aug, label_col)) / "adapter.pt"
 
 
 class LearnYEncoder(ImageEncoder):
@@ -94,6 +102,7 @@ class LearnYEncoder(ImageEncoder):
         top_k: int | None = None,
         loss: str | None = None,
         aug: str | None = None,
+        label_col: str | None = None,
     ):
         key = base.lower().strip()
         if key not in _BASES:
@@ -106,8 +115,9 @@ class LearnYEncoder(ImageEncoder):
         self._top_k = None if top_k is None else int(top_k)
         self._loss = loss.lower().strip() if loss else None
         self._aug = str(aug).lower().strip() if aug else None
+        self._label_col = label_col
         self._checkpoint = Path(checkpoint) if checkpoint else checkpoint_file(
-            key, method, self._top_k, self._loss, self._aug,
+            key, method, self._top_k, self._loss, self._aug, label_col,
         )
         self._alpha = float(alpha)
         self._device = torch.device(device) if isinstance(device, str) else device
@@ -171,7 +181,9 @@ class LearnYEncoder(ImageEncoder):
 
     @property
     def name(self) -> str:
-        return encoder_name(self._base_name, self._method, self._top_k, self._loss, self._aug)
+        return encoder_name(
+            self._base_name, self._method, self._top_k, self._loss, self._aug, self._label_col,
+        )
 
 
 def _load_block(module: nn.Module, tuned: dict, alpha: float) -> None:

@@ -83,7 +83,8 @@ def evaluate(
         "orig": orig_metrics,
         "after": {"test": after_metrics},
     }
-    print_table(f"unpredemb {encoder} {objective}", "test", {"orig": orig_metrics, "test": after_metrics}, ks)
+    print_table(f"unpredemb {encoder} {objective}", "test y16", {"orig": orig_metrics, "test": after_metrics}, ks)
+    _print_coarser(encoder, objective, frame, before, after, ks)
     destination = Path(out) if out else RESULTS / f"{encoder}_{objective}.json"
     destination.parent.mkdir(parents=True, exist_ok=True)
     destination.write_text(json.dumps(report, indent=2))
@@ -92,6 +93,27 @@ def evaluate(
 
 
 
+
+
+def _print_coarser(encoder, objective, frame, before, after, ks) -> None:
+    """Print y_mid and y3 retrieval without changing the saved y16 report."""
+    import numpy as np
+
+    for col in ("y_mid", "y3"):
+        if col not in frame.columns:
+            continue
+        labels = frame[col].astype(str).to_numpy()
+        keep = np.array([label.lower() != "unknown" for label in labels])
+        if int(keep.sum()) < 2:
+            continue
+        orig = retrieval_metrics(before[keep], labels[keep], ks)
+        edited = retrieval_metrics(after[keep], labels[keep], ks)
+        print_table(
+            f"unpredemb {encoder} {objective}",
+            f"test {col}",
+            {"orig": orig, "test": edited},
+            ks,
+        )
 
 
 def _queries(subsample: int, seed: int, n_train: int, n_val: int):

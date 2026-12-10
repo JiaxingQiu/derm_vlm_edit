@@ -59,11 +59,15 @@ class BlockConfig:
     overwrite: bool = False
     top_k: int | None = None
     aug: str | None = None
+    label_col: str = "y16"
 
 
 def train_block(config: BlockConfig) -> Path:
+    from edit_encoder.learn_y.data import label_column
+
     _seed(config.seed)
     config.encoder = config.encoder.lower().strip()
+    config.label_col = label_column(config.label_col)
     device = _device(config.device)
     config.aug = normalize(config.aug)
     dest = (
@@ -71,6 +75,7 @@ def train_block(config: BlockConfig) -> Path:
         if config.checkpoint
         else checkpoint_file(
             config.encoder, method="last_block", top_k=config.top_k, loss=config.loss, aug=config.aug,
+            label_col=config.label_col,
         )
     )
     if dest.is_file() and not config.overwrite:
@@ -78,7 +83,7 @@ def train_block(config: BlockConfig) -> Path:
         return dest
     dest.parent.mkdir(parents=True, exist_ok=True)
 
-    frame, labels = filter_labels(cases("dscope"), top_k=config.top_k)
+    frame, labels = filter_labels(cases("dscope"), top_k=config.top_k, label_col=config.label_col)
     split = get_split(config.seed)
     print("[learn_y/last_block] shared split\n" + describe(split), flush=True)
     train_rows, val_rows = _rows(frame, split["train"]), _rows(frame, split["val"])
@@ -101,17 +106,17 @@ def train_block(config: BlockConfig) -> Path:
         optimizer, T_max=max(config.epochs, 1), eta_min=config.lr * 0.01,
     )
     print(
-        f"[learn_y/last_block] {config.encoder}  params={n_params:,}  "
+        f"[learn_y/last_block] {config.encoder}  label={config.label_col}  params={n_params:,}  "
         f"diagnoses={len(labels)}  train={len(train_rows)} val={len(val_rows)} "
         f"batch={config.batch_size} device={device}"
         + (f" aug={config.aug}" if config.aug else "")
     )
     plan = None
     if config.aug:
-        plan = setup(config.aug, train_rows)
+        plan = setup(config.aug, train_rows, config.label_col)
         if plan.aug == "mixup":
             plan.load_bank(encoder, train_rows, max(int(config.batch_size), 1))
-        print(balance_summary(train_rows), flush=True)
+        print(balance_summary(train_rows, config.label_col), flush=True)
     history: dict[str, list] = {"epoch": [], "train": [], "val": [], "lr": []}
     best_val = float("inf")
     wait = 0
@@ -184,6 +189,7 @@ def _parse() -> BlockConfig:
     parser.add_argument("--overwrite", action="store_true")
     parser.add_argument("--top-k", type=int, default=None, help="keep only the top-K most prevalent diagnoses")
     parser.add_argument("--aug", default=None, choices=["mixup", "mixup_adapt", "interp_pixel"])
+    parser.add_argument("--label-col", default="y16", help="y16, y_mid, or y3")
     args = parser.parse_args()
     return BlockConfig(
         encoder=args.encoder,
@@ -199,6 +205,7 @@ def _parse() -> BlockConfig:
         overwrite=args.overwrite,
         top_k=args.top_k,
         aug=args.aug,
+        label_col=args.label_col,
     )
 
 

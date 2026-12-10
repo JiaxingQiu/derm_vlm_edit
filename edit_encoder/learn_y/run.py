@@ -40,13 +40,15 @@ def main():
     parser.add_argument("--overwrite", action="store_true")
     parser.add_argument("--device", default=None)
     parser.add_argument("--aug", default=None, choices=["mixup", "mixup_adapt", "interp_pixel"])
+    parser.add_argument("--label-col", default="y16", help="y16, y_mid, or y3")
     args = parser.parse_args()
     device = _device(args.device or ("cuda" if torch.cuda.is_available() else "cpu"))
     method = args.method.lower().strip()
 
     print(
         f"[learn_y] {device}  encoder={args.encoder}  method={method}  loss={args.loss}"
-        + (f"  aug={args.aug}" if args.aug else ""),
+        + (f"  aug={args.aug}" if args.aug else "")
+        + (f"  label={args.label_col}" if args.label_col != "y16" else ""),
         flush=True,
     )
 
@@ -63,6 +65,7 @@ def main():
         batch_size=args.batch_size,
         temperature=args.temperature,
         aug=args.aug,
+        label_col=args.label_col,
     )
 
     evaluate(
@@ -76,6 +79,7 @@ def main():
         device=device,
         loss=args.loss,
         aug=args.aug,
+        label_col=args.label_col,
     )
 
 

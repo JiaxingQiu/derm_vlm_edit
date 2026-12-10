@@ -6,9 +6,12 @@ This module canonicalizes them and maps to the 16-class MIDAS `y16` taxonomy.
 
 Public API
 ----------
-normalize(raw)       -> NormDx   full normalization (norm string + y16 label)
-to_y16(raw)          -> str|None shortcut: free text -> y16 label
-match_y16(pred, y16) -> bool     universal comparison for the whole project
+normalize(raw)         -> NormDx   full normalization (norm string + y16/y_mid/y3)
+to_y16(raw)            -> str|None shortcut: free text -> y16 label
+to_y_mid(raw)          -> str|None shortcut: free text -> 5-class morphological label
+to_y3(raw)             -> str|None shortcut: free text -> malignant / benign / other
+match_y16(pred, y16)   -> bool     universal y16 comparison
+match_y_mid(pred, mid) -> bool     universal y_mid comparison
 """
 
 from __future__ import annotations
@@ -61,6 +64,37 @@ Y16_TO_Y3 = {
 }
 assert set(Y16_TO_Y3) == set(CANON_Y16)
 assert set(Y16_TO_Y3.values()) <= set(CANON_Y3)
+
+# 5-class morphological grouping of y16. See README.md in this directory.
+# y_mid is dermoscopic lineage, not malignancy: Melanocytic spans benign nevi
+# and melanoma, and Other spans benign, malignant, and non-neoplastic y16 labels.
+CANON_Y_MID = (
+    "Melanocytic",
+    "BCC",
+    "Squamous neoplasia",
+    "Benign keratosis",
+    "Other",
+)
+Y16_TO_Y_MID = {
+    "Basal Cell Carcinoma": "BCC",
+    "Squamous Cell Carcinoma": "Squamous neoplasia",
+    "Squamous Cell Carcinoma In Situ": "Squamous neoplasia",
+    "Actinic Keratosis": "Squamous neoplasia",
+    "Melanoma": "Melanocytic",
+    "Melanocytic Nevus": "Melanocytic",
+    "Melanocytic Lesion": "Melanocytic",
+    "Melanocytic Tumor": "Melanocytic",
+    "Seborrheic Keratosis": "Benign keratosis",
+    "Other Benign": "Other",
+    "Dermatofibroma": "Other",
+    "Hemangioma": "Other",
+    "Fibrous Papule": "Other",
+    "Non-neoplastic": "Other",
+    "Other Malignant": "Other",
+    "Unknown": "Other",
+}
+assert set(Y16_TO_Y_MID) == set(CANON_Y16)
+assert set(Y16_TO_Y_MID.values()) == set(CANON_Y_MID)
 
 # Case-insensitive exact lookup — guarantees canonical y16 names always round-trip.
 _Y16_EXACT = {label.lower(): label for label in CANON_Y16}
@@ -199,6 +233,8 @@ class NormDx:
     norm: str            # canonical single top-1 string (lowercased)
     y16: Optional[str]   # best-effort 16-class label, or None
     is_multi: bool       # True if the raw text listed multiple diagnoses
+    y_mid: Optional[str] = None  # 5-class collapse of y16, or None
+    y3: Optional[str] = None     # malignant / benign / other, or None
 
 
 def _clean(s: str) -> str:
@@ -246,7 +282,15 @@ def normalize(raw: str) -> NormDx:
     multi = bool(_MULTI_RE.search(cleaned))
     top1 = _first_component(cleaned) if multi else cleaned
     norm = _expand_abbrev(_clean(top1))
-    return NormDx(raw=raw, norm=norm, y16=_to_y16(norm), is_multi=multi)
+    y16 = _to_y16(norm)
+    return NormDx(
+        raw=raw,
+        norm=norm,
+        y16=y16,
+        is_multi=multi,
+        y_mid=Y16_TO_Y_MID.get(y16) if y16 else None,
+        y3=Y16_TO_Y3.get(y16) if y16 else None,
+    )
 
 
 def to_y16(raw: str) -> Optional[str]:
@@ -260,11 +304,24 @@ def to_y3(raw: str) -> Optional[str]:
     return Y16_TO_Y3.get(label) if label else None
 
 
+def to_y_mid(raw: str) -> Optional[str]:
+    """Map free text to y_mid by collapsing its y16 label. None if y16 is unknown."""
+    label = to_y16(raw)
+    return Y16_TO_Y_MID.get(label) if label else None
+
+
 def match_y16(pred_text: str, target_y16: str) -> bool:
     """Universal y16 comparison: does *pred_text* map to *target_y16*?"""
     if not pred_text:
         return False
     return normalize(pred_text).y16 == target_y16
+
+
+def match_y_mid(pred_text: str, target_y_mid: str) -> bool:
+    """Universal y_mid comparison: does *pred_text* map to *target_y_mid*?"""
+    if not pred_text:
+        return False
+    return to_y_mid(pred_text) == target_y_mid
 
 
 def to_dict(nd: NormDx) -> dict:
@@ -286,4 +343,4 @@ if __name__ == "__main__":  # quick manual check
     ]
     for s in samples:
         nd = normalize(s)
-        print(f"{s!r:55s} -> norm={nd.norm!r:45s} y16={nd.y16!r:35s} multi={nd.is_multi}")
+        print(f"{s!r:55s} -> norm={nd.norm!r:45s} y16={nd.y16!r:35s} y_mid={nd.y_mid!r:22s} y3={nd.y3!r:12s} multi={nd.is_multi}")

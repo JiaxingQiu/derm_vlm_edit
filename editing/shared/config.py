@@ -108,6 +108,7 @@ REQUIRE_MARKED_COMPLETE = True
 RATIONALE_MODE = "edited_only"
 # How to decide membership + correctness.
 #   "y16"   -> edit set = y16(model) ≠ y16(human); score by y16 equality
+#   "y_mid" -> edit set = y_mid(model) ≠ y_mid(human); score by the 5-class collapse
 #   "human" -> edit set = normalized strings differ; score by exact canonical text
 NORM_ANSWER = "y16"
 CAP_BEFORE_SUCCESSES = None  # int = cap reported Before; None = use live n_correct_pre

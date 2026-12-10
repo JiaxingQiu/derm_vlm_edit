@@ -54,23 +54,30 @@ class LinearConfig:
     checkpoint: Path | None = None
     overwrite: bool = False
     top_k: int | None = None
+    label_col: str = "y16"
 
 
 def train_linear(config: LinearConfig) -> Path:
+    from edit_encoder.learn_y.data import label_column
+
     _seed(config.seed)
     config.encoder = config.encoder.lower().strip()
+    config.label_col = label_column(config.label_col)
     device = _device(config.device)
     dest = (
         Path(config.checkpoint)
         if config.checkpoint
-        else checkpoint_file(config.encoder, method="linear", top_k=config.top_k, loss=config.loss)
+        else checkpoint_file(
+            config.encoder, method="linear", top_k=config.top_k, loss=config.loss,
+            label_col=config.label_col,
+        )
     )
     if dest.is_file() and not config.overwrite:
         print(f"[learn_y/linear] using cached checkpoint {dest}")
         return dest
     dest.parent.mkdir(parents=True, exist_ok=True)
 
-    frame, labels = filter_labels(cases("dscope"), top_k=config.top_k)
+    frame, labels = filter_labels(cases("dscope"), top_k=config.top_k, label_col=config.label_col)
     split = get_split(config.seed)
     print("[learn_y/linear] shared split\n" + describe(split), flush=True)
     train_rows, val_rows = _rows(frame, split["train"]), _rows(frame, split["val"])
@@ -83,8 +90,8 @@ def train_linear(config: LinearConfig) -> Path:
         "[learn_y/linear] encoding frozen features first. "
         "W training starts after train and val are cached."
     )
-    train_emb, train_labels = _precompute(base, train_rows, config.batch_size, "train")
-    val_emb, val_labels = _precompute(base, val_rows, config.batch_size, "val")
+    train_emb, train_labels = _precompute(base, train_rows, config.batch_size, "train", config.label_col)
+    val_emb, val_labels = _precompute(base, val_rows, config.batch_size, "val", config.label_col)
     del base
 
     dim = train_emb.shape[1]
@@ -164,7 +171,7 @@ def _epoch_loss(W, objective, z, labels, batch_size, optimizer):
     return total / seen
 
 
-def _precompute(encoder, rows, batch_size, split):
+def _precompute(encoder, rows, batch_size, split, label_col: str = "y16"):
     embeddings, labels = [], []
     step = max(int(batch_size), 1)
     for start in range(0, len(rows), step):
@@ -172,7 +179,7 @@ def _precompute(encoder, rows, batch_size, split):
         images = [load_rgb(row["path"]) for row in batch]
         with torch.no_grad():
             embeddings.append(encoder.encode(images).detach().cpu().numpy())
-        labels.extend(str(row["y16"]) for row in batch)
+        labels.extend(str(row[label_col]) for row in batch)
         for image in images:
             image.close()
         print(f"  frozen {split} {min(start + step, len(rows))}/{len(rows)}", flush=True)
@@ -226,6 +233,7 @@ def _parse() -> LinearConfig:
     parser.add_argument("--checkpoint", type=Path, default=None)
     parser.add_argument("--overwrite", action="store_true")
     parser.add_argument("--top-k", type=int, default=None, help="keep only the top-K most prevalent diagnoses")
+    parser.add_argument("--label-col", default="y16", help="y16, y_mid, or y3")
     args = parser.parse_args()
     return LinearConfig(
         encoder=args.encoder,
@@ -240,6 +248,7 @@ def _parse() -> LinearConfig:
         checkpoint=args.checkpoint,
         overwrite=args.overwrite,
         top_k=args.top_k,
+        label_col=args.label_col,
     )
 
 

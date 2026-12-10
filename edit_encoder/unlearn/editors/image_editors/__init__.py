@@ -12,6 +12,7 @@ MODES = (
     "sam",
     "skinsam",
     "cgmedsam",
+    "malvil",
 )
 
 

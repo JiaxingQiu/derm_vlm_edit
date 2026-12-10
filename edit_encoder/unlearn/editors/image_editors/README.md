@@ -32,6 +32,7 @@ dermoscopy image
 | `image_sam` | `sam` | SAM ViT-B, center-point prompt → mask → box. | ❌ | [HF](https://huggingface.co/facebook/sam-vit-base) 375 MB |
 | `image_skinsam` | `skinsam` | SAM mask decoder fine-tuned on ISIC+PH2. Center-point prompt. | ✅ | [HF](https://huggingface.co/ahishamm/skinsam) 375 MB |
 | `image_cgmedsam` | `cgmedsam` | CG-MedSAM: OpenCV auto-box → contrast-gated MedSAM mask → box. | ✅ | [HF](https://huggingface.co/raju-ai/CG-MedSAM) 375 MB |
+| `image_malvil` | `malvil` | MaLViL: Vision-LSTM decoder on PVTv2-B2, trained on ISIC 2018. Mask → box. | ✅ | [HF](https://huggingface.co/afshinbigboy/MaLViL) 143 MB |
 
 ## How each editor works
 
@@ -70,6 +71,13 @@ Two-stage: (1) OpenCV Otsu + contour detection → initial box,
 The gate adapts to skin tone (CIE ΔE*ab contrast).
 Dice 0.964 on ISIC 2018 validation.
 
+### `malvil` — Vision-LSTM segmentation (MICCAI 2026)
+MaLViL (MICCAI 2026): PVTv2-B2 encoder + Vision-LSTM decoder.
+Input: 224×224 RGB, min-max normalised to [0, 1].
+Forward pass → 2-class logits → argmax → binary mask → `bbox_from_mask`.
+Dice 0.911 on ISIC 2018 test set. 143 MB weights (auto-download).
+Loaded directly from cached torch.hub repo (bypasses `torch.hub.load`).
+
 ## Running
 
 ```bash
@@ -87,4 +95,5 @@ Additional per-editor:
 - `yolo_lesion`: `pip install ultralytics` (auto-downloads 23 MB weights)
 - `sam`, `skinsam`: `pip install transformers` (auto-downloads ~375 MB weights)
 - `cgmedsam`: `pip install segment-anything opencv-python-headless` + vendor repo
+- `malvil`: `pip install timm einops scipy` (auto-downloads 143 MB weights + torch.hub repo)
 - `vlm_crop`: API keys for the chosen VLM

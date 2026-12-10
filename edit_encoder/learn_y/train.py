@@ -201,7 +201,7 @@ def _freeze(module) -> None:
 
 def _parse() -> TrainConfig:
     parser = argparse.ArgumentParser(description="Train a diagnosis InfoNCE LoRA")
-    parser.add_argument("--encoder", default="panderm", choices=["dinov2", "panderm", "biomedclip"])
+    parser.add_argument("--encoder", default="panderm", choices=["dinov2", "panderm", "biomedclip", "monet", "dermfm", "dermfm-aligned"])
     parser.add_argument("--rank", type=int, default=8)
     parser.add_argument("--lr", type=float, default=1e-3)
     parser.add_argument("--epochs", type=int, default=20)

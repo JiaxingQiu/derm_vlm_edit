@@ -171,7 +171,7 @@ def _save_block(path: Path, block, base: str, loss: str = "supcon") -> None:
 
 def _parse() -> BlockConfig:
     parser = argparse.ArgumentParser(description="Finetune the last transformer block")
-    parser.add_argument("--encoder", default="panderm", choices=["dinov2", "panderm", "biomedclip"])
+    parser.add_argument("--encoder", default="panderm", choices=["dinov2", "panderm", "biomedclip", "monet", "dermfm", "dermfm-aligned"])
     parser.add_argument("--lr", type=float, default=1e-4)
     parser.add_argument("--epochs", type=int, default=20)
     parser.add_argument("--temperature", type=float, default=0.07)

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import re
 import sys
+from functools import partial
 from pathlib import Path
 from typing import List, Union
 
@@ -42,6 +43,7 @@ _BASES = {
     "biomedclip": BiomedCLIPEncoder,
     "monet": MONETEncoder,
     "dermfm": DermFMEncoder,
+    "dermfm-aligned": partial(DermFMEncoder, features="aligned"),
 }
 
 _FIXED_METHODS = ("linear", "last_block")

@@ -53,6 +53,17 @@ class ImageEditor:
         """
         raise NotImplementedError(f"{self.name} has no detect()")
 
+    def boxes(
+        self,
+        *,
+        max_images: int = 0,
+        overwrite: bool = False,
+    ) -> pd.DataFrame:
+        """Aligned boxes for every image. Does not encode."""
+        frame = _frame()
+        detected = self.detect(frame, max_images=max_images, overwrite=overwrite)
+        return _align(frame, detected, max_images=max_images)
+
     def fit(
         self,
         *,

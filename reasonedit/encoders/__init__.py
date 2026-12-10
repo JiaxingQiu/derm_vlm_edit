@@ -99,6 +99,7 @@ def _unpredemb_spec(name: str):
 import re as _re
 
 _LEARNY_FIXED = ("last_block", "linear")
+_LEARNY_BASES = _UNPREDEMB_BASES + ("dermfm-aligned",)
 _LEARNY_LORA_RE = _re.compile(r"lora\d+")
 
 
@@ -138,12 +139,12 @@ def _learny_spec(name: str):
         suffix = f"-{method}"
         if body.endswith(suffix):
             base = body[: -len(suffix)]
-            if base in _UNPREDEMB_BASES:
+            if base in _LEARNY_BASES:
                 return _build(base, method)
     m = _re.search(r"-(lora\d+)$", body)
     if m:
         base = body[: m.start()]
-        if base in _UNPREDEMB_BASES:
+        if base in _LEARNY_BASES:
             return _build(base, m.group(1))
     return None
 

@@ -214,7 +214,7 @@ def _save_history(checkpoint, history):
 
 def _parse() -> LinearConfig:
     parser = argparse.ArgumentParser(description="Train a diagnosis linear map")
-    parser.add_argument("--encoder", default="panderm", choices=["dinov2", "panderm", "biomedclip"])
+    parser.add_argument("--encoder", default="panderm", choices=["dinov2", "panderm", "biomedclip", "monet", "dermfm", "dermfm-aligned"])
     parser.add_argument("--lr", type=float, default=1e-3)
     parser.add_argument("--epochs", type=int, default=100)
     parser.add_argument("--temperature", type=float, default=0.07)

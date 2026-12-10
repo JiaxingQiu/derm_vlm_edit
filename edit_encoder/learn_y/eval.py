@@ -175,7 +175,7 @@ def _encode(model, paths: list[str], batch_size: int):
 
 def _parse():
     parser = argparse.ArgumentParser(description="kNN diagnosis consistency for learn_y")
-    parser.add_argument("--encoder", default="panderm", choices=["dinov2", "panderm", "biomedclip"])
+    parser.add_argument("--encoder", default="panderm", choices=["dinov2", "panderm", "biomedclip", "monet", "dermfm", "dermfm-aligned"])
     parser.add_argument("--method", default="last_block")
     parser.add_argument("--checkpoint", type=Path, default=None)
     parser.add_argument("--seed", type=int, default=42)

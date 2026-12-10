@@ -71,11 +71,12 @@
 </head>
 <body>
   <header>
-    <label>encoder <select id="encoder"></select></label>
-    <label>image <select id="mode"></select></label>
+    <label>pretrained <select id="pretrained"></select></label>
+    <label>edit image <select id="image"></select></label>
+    <label>edit y <select id="y"></select></label>
+    <label>mode <select id="mode"></select></label>
     <label>layout <select id="layout"></select></label>
     <label>color <select id="color"></select></label>
-    <label>downsample <input id="downsample" placeholder="all" size="6"></label>
     <label>top K eval <input id="topk" value="3" size="4" title="Most common y16 diagnoses. Empty scores every diagnosis."></label>
     <button id="run" type="button">Run</button>
     <button id="score" type="button">Score</button>
@@ -160,6 +161,26 @@
         const opt = document.createElement("option");
         opt.value = val; opt.textContent = label; opt.selected = val === value;
         select.appendChild(opt);
+      });
+    }
+    function fillGrouped(select, groups, value) {
+      select.innerHTML = "";
+      const none = document.createElement("option");
+      none.value = "none";
+      none.textContent = "none";
+      none.selected = value === "none";
+      select.appendChild(none);
+      (groups || []).forEach((group) => {
+        const block = document.createElement("optgroup");
+        block.label = group.label;
+        group.options.forEach((item) => {
+          const opt = document.createElement("option");
+          opt.value = item.value;
+          opt.textContent = item.label;
+          opt.selected = item.value === value;
+          block.appendChild(opt);
+        });
+        select.appendChild(block);
       });
     }
     function say(text, isError) { statusEl.textContent = text; statusEl.className = isError ? "error" : ""; }
@@ -563,11 +584,12 @@
       clearReembedMarker();
       reembedMarker = -1;
       const body = {
-        encoder: document.getElementById("encoder").value,
+        pretrained: document.getElementById("pretrained").value,
+        image: document.getElementById("image").value,
+        y: document.getElementById("y").value,
         mode: document.getElementById("mode").value,
         layout: document.getElementById("layout").value,
         color: document.getElementById("color").value,
-        downsample: document.getElementById("downsample").value,
         top_k_eval: document.getElementById("topk").value,
       };
       try {
@@ -712,11 +734,13 @@
 
     /* ── init ── */
     fetch("/api/meta").then(r => r.json()).then(meta => {
-      fill(document.getElementById("encoder"), meta.encoders.map(n => [n, n]), "panderm");
+      fill(document.getElementById("pretrained"), meta.pretrained.map(n => [n, n]), "panderm");
+      fill(document.getElementById("image"), meta.image_edits.map(n => [n, n]), "none");
+      fillGrouped(document.getElementById("y"), meta.y_edits, "none");
       fill(document.getElementById("mode"), meta.modes.map(n => [n, n]), "dscope");
       fill(document.getElementById("layout"), meta.layouts.map(n => [n, n]), "umap");
       fill(document.getElementById("color"), Object.entries(meta.columns), "y16");
-      say(meta.ready.length + " cached, " + meta.waiting.length + " pending. " + meta.encoders.length + " encoders, " + meta.modes.length + " image modes.");
+      say(meta.ready.length + " cached combos. " + meta.pretrained.length + " pretrained encoders, " + meta.image_edits.length + " image edits, " + meta.modes.length + " modes.");
     }).catch(err => say("Failed to load metadata: " + err, true));
   </script>
 </body>

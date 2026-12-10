@@ -25,7 +25,7 @@ from edit_encoder.unlearn.train import N_TRAIN, N_VAL, _device
 
 def main():
     parser = argparse.ArgumentParser(description="learn_y: train and evaluate")
-    parser.add_argument("--encoder", default="panderm", choices=["dinov2", "panderm", "biomedclip"])
+    parser.add_argument("--encoder", default="panderm", choices=["dinov2", "panderm", "biomedclip", "monet", "dermfm", "dermfm-aligned"])
     parser.add_argument("--method", default="last_block", help="linear | last_block | lora8 | lora16 | ...")
     parser.add_argument("--loss", default="supcon", choices=["supcon", "infonce"])
     parser.add_argument("--epochs", type=int, default=None)

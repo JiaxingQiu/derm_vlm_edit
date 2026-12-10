@@ -1,7 +1,9 @@
 """Local page for the cached embedding plots.
 
-Reads ``viz/.cache`` only. A combo that is still being encoded is reported
-and left alone.
+The geometry is three choices: pretrained encoder, image editor, and
+label-Y finetune. Run loads a cached combo. If that combo is missing it
+starts one with overwrite off, so an existing checkpoint is resumed and
+an existing embedding file is left in place.
 
     python /scratch/jq2uw/MME/derm_vlm_edit/viz/interface/app.py
 
@@ -13,6 +15,7 @@ from __future__ import annotations
 import io
 import json
 import sys
+import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -28,11 +31,19 @@ sys.path.insert(0, str(VIZ))
 if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
 
+from edit_encoder.combo import (  # noqa: E402
+    boxes_path,
+    label_of,
+    load as load_combo,
+    locate,
+    menu,
+    model_name,
+    normalize,
+    run as run_combo,
+)
 from reasonedit.encoders.images import load_rgb  # noqa: E402
 from utils.cases import MODES, cases  # noqa: E402
-from utils.embed import encoder_names, load  # noqa: E402
 from utils.geom import LAYOUTS, knn, project, purity  # noqa: E402
-from utils.paths import CACHE, REPO as PATH_REPO  # noqa: E402
 from utils.plot import COLUMNS, _BASE, _FOCUS, _NEAR, _figure, _marks, _paint  # noqa: E402
 
 INDEX = HERE / "index.html"
@@ -52,11 +63,16 @@ _view = {
     "encoded": None,
     "xy": None,
     "encoder_name": None,
+    "pretrained": None,
+    "image_edit": None,
+    "y_edit": None,
+    "label": None,
     "boxes": None,  # {case_id: (x, y, w, h, thumb_w, thumb_h)} for image-editor encoders
 }
 _layouts: dict = {}
 _thumbs: dict = {}
 _run_gen = 0
+_run_lock = threading.Lock()
 _encoder_cache: dict = {}  # name -> loaded model
 
 
@@ -71,60 +87,82 @@ def main():
     server.serve_forever()
 
 
-def _cached_path(encoder: str, mode: str):
-    path = CACHE / f"{encoder}_{mode}.npz"
-    if path.exists():
-        return path
-    legacy = PATH_REPO / "viz" / "cache" / f"{encoder}_{mode}.npz"
-    if legacy.exists():
-        return legacy
-    try:
-        from edit_encoder.shared.cache import load_embeddings
-        if load_embeddings(encoder, mode) is not None:
-            return f"edit_encoder_cache:{encoder}:{mode}"
-    except Exception:
-        pass
-    return None
-
-
-def _inventory():
-    ready, waiting = [], []
-    for encoder in encoder_names():
-        for mode in MODES:
-            item = {"encoder": encoder, "mode": mode}
-            (ready if _cached_path(encoder, mode) else waiting).append(item)
-    return ready, waiting
-
-
 def _meta():
-    ready, waiting = _inventory()
+    catalog = menu()
     return {
-        "encoders": list(encoder_names()),
+        "pretrained": catalog["pretrained"],
+        "image_edits": catalog["image"],
+        "y_edits": catalog["y"],
         "modes": list(MODES),
         "layouts": list(LAYOUTS),
         "columns": COLUMNS,
-        "ready": ready,
-        "waiting": waiting,
+        "ready": catalog["ready"],
     }
 
 
-def _count(text, n_max):
-    text = str(text or "").strip()
-    if not text:
-        return None
-    if not text.isdigit():
-        raise ValueError("downsample must be empty or a whole number")
-    count = int(text)
-    if count < 2:
-        raise ValueError("downsample must be at least 2")
-    return min(count, n_max)
+class _LogTee:
+    """Copy training logs to the original stdout and to the page."""
+
+    def __init__(self, original, send):
+        self._original = original
+        self._send = send
+        self._buf = ""
+
+    def write(self, text):
+        self._original.write(text)
+        self._buf += text
+        while "\n" in self._buf:
+            line, self._buf = self._buf.split("\n", 1)
+            self._emit(line)
+        return len(text)
+
+    def flush(self):
+        self._original.flush()
+        if self._buf.strip():
+            self._emit(self._buf)
+            self._buf = ""
+
+    def _emit(self, line):
+        line = line.strip()
+        if not line or self._send is None:
+            return
+        try:
+            self._send(json.dumps({"progress": line}))
+        except OSError:
+            self._send = None
 
 
-def _subset(df, encoded, count):
-    if count is None or count >= len(df):
-        return df.reset_index(drop=True), encoded
-    take = np.sort(np.random.default_rng(SEED).choice(len(df), size=count, replace=False))
-    return df.iloc[take].reset_index(drop=True), encoded[take]
+def _ensure_cached(pretrained, image, y, mode, send):
+    """Load path when the embeddings exist. Otherwise run with overwrite off."""
+    name = label_of(pretrained, image, y)
+    if locate(pretrained, image, y, mode) is not None:
+        send(json.dumps({"progress": f"Using the cached {name} embeddings."}))
+        return
+    if not _run_lock.acquire(blocking=False):
+        raise RuntimeError("A combo is already running. Wait for that run to finish, then try again.")
+    send(json.dumps({"progress": f"No cache for {name}. Running with overwrite off."}))
+    tee = _LogTee(sys.stdout, send)
+    previous = sys.stdout
+    sys.stdout = tee
+    try:
+        import torch
+        device = "cuda" if torch.cuda.is_available() else "cpu"
+        run_combo(
+            pretrained=pretrained,
+            image=image,
+            y=y,
+            mode=mode,
+            device=device,
+            seed=42,
+            batch_size=32,
+            overwrite=False,
+        )
+    finally:
+        sys.stdout = previous
+        tee.flush()
+        _run_lock.release()
+    if locate(pretrained, image, y, mode) is None:
+        raise RuntimeError(f"{name} finished without cached embeddings.")
 
 
 def run_stream(body: dict, send):
@@ -132,43 +170,48 @@ def run_stream(body: dict, send):
     global _run_gen
     _run_gen += 1
     gen = _run_gen
-    encoder = str(body.get("encoder", "")).strip().lower()
     mode = str(body.get("mode", "")).strip().lower()
     layout = str(body.get("layout", "")).strip().lower()
     color = str(body.get("color", "y16")).strip()
-    if encoder not in encoder_names() or mode not in MODES or layout not in LAYOUTS:
-        send(json.dumps({"error": "unknown encoder, image mode, or layout"}))
+    try:
+        pretrained, image, y = normalize(body.get("pretrained", ""), body.get("image", "none"), body.get("y", "none"))
+    except ValueError as exc:
+        send(json.dumps({"error": str(exc)}))
+        return
+    if mode not in MODES or layout not in LAYOUTS:
+        send(json.dumps({"error": "unknown image mode or layout"}))
         return
     if color not in COLUMNS:
         send(json.dumps({"error": "unknown color"}))
         return
-    if _cached_path(encoder, mode) is None:
-        _, waiting = _inventory()
-        waiting_text = ", ".join(f"{item['encoder']} {item['mode']}" for item in waiting)
-        send(json.dumps({"error": f"{encoder} {mode} is not in the cache yet. Still encoding: {waiting_text}."}))
-        return
-
     def stale():
         return _run_gen != gen
 
+    try:
+        _ensure_cached(pretrained, image, y, mode, send)
+    except Exception as exc:
+        send(json.dumps({"error": str(exc)}))
+        return
+    if stale():
+        return
+
     send(json.dumps({"progress": "Loading embeddings."}))
     df = cases(mode)
-    encoded = load(df, encoder)
+    encoded = load_combo(df, pretrained, image, y)
     if encoded is None:
-        send(json.dumps({"error": f"{encoder} {mode} is still being written. Try again when that file is finished."}))
+        send(json.dumps({"error": f"{label_of(pretrained, image, y)} · {mode} is still being written. Try again when that file is finished."}))
         return
     try:
-        count = _count(body.get("downsample"), len(df))
         top_k_eval = _parse_top_k(body.get("top_k_eval", 3))
     except ValueError as exc:
         send(json.dumps({"error": str(exc)}))
         return
     full_df, full_encoded = df, encoded
-    df, encoded = _subset(df, encoded, count)
 
-    cp = _cached_path(encoder, mode)
+    cp = locate(pretrained, image, y, mode)
     mtime = cp.stat().st_mtime if hasattr(cp, "stat") else 0
-    key = (encoder, mode, layout, len(df), mtime, SEED)
+    shown_name = label_of(pretrained, image, y)
+    key = (shown_name, mode, layout, len(df), mtime, SEED)
     if key in _layouts:
         send(json.dumps({"progress": "Layout is cached."}))
         xy, idx, dist = _layouts[key]
@@ -189,27 +232,32 @@ def run_stream(body: dict, send):
     colors_arr, legend = _paint(df[color].astype(str))
     figure, marker = _figure(
         df, xy, idx, colors_arr, layout == "knn",
-        title=f"{encoder} · {mode} · {layout}",
+        title=f"{shown_name} · {mode} · {layout}",
     )
-    boxes = _load_boxes(encoder)
+    boxes = _load_boxes(pretrained, image, y)
     _thumbs.clear()  # clear cached thumbnails when switching encoder
     _view.update(df=df, idx=idx, dist=dist, marker=marker, color=color,
                  encoded=encoded, xy=np.asarray(xy, dtype=np.float64),
-                 encoder_name=encoder, boxes=boxes,
+                 encoder_name=model_name(pretrained, y),
+                 pretrained=pretrained, image_edit=image, y_edit=y, label=shown_name,
+                 boxes=boxes,
                  full_df=full_df, full_encoded=full_encoded, mode=mode)
     table = purity(df, idx).set_index("attribute")
     diagnosis = table.loc["y16"]
     skin = table.loc["x_skintype"]
-    shown = "all" if count is None else str(len(df))
     status = (
-        f"{encoder} · {mode} · {layout} · {shown} of the images. "
+        f"{shown_name} · {mode} · {layout} · {len(df)} images. "
         f"Neighbor diagnosis match {diagnosis.neighbor_match:.2f} "
         f"(chance {diagnosis.chance:.2f}). "
         f"Skin type match {skin.neighbor_match:.2f} (chance {skin.chance:.2f}). "
         "Hover enlarges a dot and its neighbors. Click a dot to pin its thumbnails."
     )
     send(json.dumps({"progress": "Scoring retrieval on the cached embeddings."}))
-    metrics = _retrieval_table(encoder, mode, full_df, full_encoded, top_k_eval=top_k_eval)
+    baseline, baseline_name = _baseline(full_df, pretrained, image, y)
+    metrics = _retrieval_table(
+        shown_name, mode, full_df, full_encoded,
+        top_k_eval=top_k_eval, baseline=baseline, baseline_name=baseline_name,
+    )
     dx_table = _dx_distribution(full_df, mode)
     send(json.dumps({
         "done": True,
@@ -256,7 +304,6 @@ def _dx_distribution(df, mode: str):
 
 
 _METRIC_KS = (1, 5, 10)
-_BASE_ENCODERS = ("panderm", "dinov2", "biomedclip", "monet", "dermfm", "dermfm-aligned")
 
 
 def _parse_top_k(value) -> int | None:
@@ -272,7 +319,23 @@ def _parse_top_k(value) -> int | None:
     return None if count < 1 else count
 
 
-def _retrieval_table(encoder: str, mode: str, df, encoded, *, top_k_eval: int | None = 3):
+def _baseline(df, pretrained: str, image: str, y: str):
+    """Raw pretrained embeddings, when the selected combo is an edit of them."""
+    if image == "none" and y == "none":
+        return None, None
+    return load_combo(df, pretrained, "none", "none"), pretrained
+
+
+def _retrieval_table(
+    encoder: str,
+    mode: str,
+    df,
+    encoded,
+    *,
+    top_k_eval: int | None = 3,
+    baseline=None,
+    baseline_name: str | None = None,
+):
     """Before/after retrieval tables from cached embeddings.
 
     ``top_k_eval`` keeps the most common known y16 diagnoses. The same
@@ -320,14 +383,8 @@ def _retrieval_table(encoder: str, mode: str, df, encoded, *, top_k_eval: int | 
             ],
         }
 
-    is_base = encoder in _BASE_ENCODERS
-    base = None if is_base else next(
-        (name for name in _BASE_ENCODERS if name in encoder), None
-    )
-    base_encoded = None
-    if base is not None:
-        from utils.embed import load as _load_embed
-        base_encoded = _load_embed(df, base)
+    base = baseline_name if baseline is not None else None
+    base_encoded = baseline
 
     import pandas as pd
     counts = pd.Series(labels[known]).value_counts()
@@ -402,7 +459,7 @@ def rescore(top_k_eval) -> dict:
     """Recompute retrieval tables on the embeddings already loaded for the plot."""
     full_df = _view.get("full_df")
     full_encoded = _view.get("full_encoded")
-    encoder = _view.get("encoder_name")
+    encoder = _view.get("label") or _view.get("encoder_name")
     mode = _view.get("mode")
     if full_df is None or full_encoded is None or encoder is None:
         return {"error": "Run a view first."}
@@ -410,7 +467,16 @@ def rescore(top_k_eval) -> dict:
         k = _parse_top_k(top_k_eval)
     except ValueError as exc:
         return {"error": str(exc)}
-    metrics = _retrieval_table(encoder, mode, full_df, full_encoded, top_k_eval=k)
+    baseline, baseline_name = _baseline(
+        full_df,
+        _view.get("pretrained") or "",
+        _view.get("image_edit") or "none",
+        _view.get("y_edit") or "none",
+    )
+    metrics = _retrieval_table(
+        encoder, mode, full_df, full_encoded,
+        top_k_eval=k, baseline=baseline, baseline_name=baseline_name,
+    )
     if metrics is None:
         return {"error": "Retrieval scores are only available for dermoscopy embeddings with a diagnosis."}
     label = "every diagnosis" if k is None else f"top {k}"
@@ -555,17 +621,13 @@ def reembed(jpeg_bytes: bytes) -> dict:
     }
 
 
-def _load_boxes(encoder: str) -> dict | None:
-    """Load bounding boxes for an image-editor encoder, or None."""
-    if not encoder.startswith("image_editors_"):
+def _load_boxes(pretrained: str, image: str, y: str) -> dict | None:
+    """Load bounding boxes for an image editor, or None."""
+    csv = boxes_path(pretrained, image, y)
+    if csv is None:
         return None
     import pandas as pd
     try:
-        from edit_encoder.shared.cache import run_dir
-        folder = run_dir("unlearn", encoder)
-        csv = folder / "boxes.csv"
-        if not csv.is_file():
-            return None
         table = pd.read_csv(csv)
         if not {"case_id", "x", "y", "w", "h", "thumb_w", "thumb_h", "ok"}.issubset(table.columns):
             return None

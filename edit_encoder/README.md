@@ -28,6 +28,7 @@ report = editor.apply(checkpoint=checkpoint, encoder="panderm", seed=42)
 
 | Direction | Notebook | Editors |
 |-----------|----------|---------|
+| Pretrained | `notebooks/run_embed.ipynb` | none — frozen `panderm`, `dinov2`, `biomedclip`, `monet`, `dermfm` |
 | Unlearn | `notebooks/run_unlearn.ipynb` | `residualize_{ols,mlp,inlp,leace}`, `views_{byol,dino,jepa}` |
 | Learn Y | `notebooks/run_learn_y.ipynb` | `linear`, `last_block`, `lora8` |
 | Learn Reason | `notebooks/run_learn_reason.ipynb` | none yet |

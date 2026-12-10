@@ -13,7 +13,9 @@ import inspect
 from .base import ImageEncoder
 from .images import ENCODE_SHORT_EDGE, downsize_pil, load_rgb
 from .biomedclip import BiomedCLIPEncoder
+from .dermfm import DermFMEncoder
 from .dinov2 import DINOv2Encoder
+from .monet import MONETEncoder
 from .panderm import PanDermEncoder
 from .text import SentenceEncoder
 
@@ -26,6 +28,9 @@ _IMAGE = {
     "dinov2-giant": (DINOv2Encoder, {"model_name": "facebook/dinov2-giant"}),
     "biomedclip": (BiomedCLIPEncoder, {}),
     "panderm": (PanDermEncoder, {}),
+    "monet": (MONETEncoder, {}),
+    "dermfm": (DermFMEncoder, {}),
+    "dermfm-aligned": (DermFMEncoder, {"features": "aligned"}),
 }
 
 _TEXT = {
@@ -62,7 +67,7 @@ def _lookup(registry: dict, name: str, kind: str):
     return registry[key]
 
 
-_UNPREDEMB_BASES = ("dinov2", "panderm", "biomedclip")
+_UNPREDEMB_BASES = ("dinov2", "panderm", "biomedclip", "monet", "dermfm")
 _UNPREDEMB_OBJECTIVES = ("jepa", "dino", "byol")
 
 
@@ -182,6 +187,8 @@ __all__ = [
     "DINOv2Encoder",
     "BiomedCLIPEncoder",
     "PanDermEncoder",
+    "MONETEncoder",
+    "DermFMEncoder",
     "SentenceEncoder",
     "get_image_encoder",
     "get_text_encoder",

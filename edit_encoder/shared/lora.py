@@ -19,7 +19,7 @@ import torch.nn as nn
 from torch.nn.utils.parametrize import register_parametrization
 
 
-_ATTENTION = ("attn", "attention")
+_ATTENTION = ("attn", "attention", "self_attn")
 _PROJECTION = {"qkv", "query", "key", "value", "q_proj", "k_proj", "v_proj", "proj", "out_proj", "dense"}
 
 

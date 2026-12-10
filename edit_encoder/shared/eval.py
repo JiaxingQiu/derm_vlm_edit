@@ -99,7 +99,7 @@ def print_table(
 
     ``rows`` maps row names to their metrics dict.
     """
-    order = [row for row in ("orig", "train", "val", "test") if row in rows]
+    order = [row for row in ("all", "orig", "train", "val", "test") if row in rows]
     if not order:
         return
     columns = []

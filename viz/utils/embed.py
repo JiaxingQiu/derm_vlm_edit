@@ -52,7 +52,10 @@ def embed(df, encoder: str, *, batch_size: int = 8, device: str | None = None) -
     return encoded
 
 
-ENCODERS = ("panderm", "biomedclip", "dinov2")
+ENCODERS = ("panderm", "biomedclip", "dinov2", "monet", "dermfm", "dermfm-aligned")
+# ``prepare`` keeps the original three unless ``names`` is passed, so the
+# explore notebook does not start a MONET or DermFM download on its own.
+_PREPARE = ("panderm", "biomedclip", "dinov2")
 # A trained adapter is an extra name, for example "learny-panderm-infonce".
 
 
@@ -84,13 +87,18 @@ def load(df, encoder: str):
         return None
 
 
-def prepare(*, batch_size: int = 8, device: str | None = None):
-    """Cache every encoder and image mode under ``viz/.cache``. Skips what is already there."""
+def prepare(*, batch_size: int = 8, device: str | None = None, names: tuple[str, ...] | None = None):
+    """Cache encoders and image modes under ``viz/.cache``. Skips what is already there.
+
+    With no ``names``, this is panderm, biomedclip, and dinov2. Pass
+    ``names=ENCODERS`` to fill MONET and DermFM as well.
+    """
     from .cases import MODES, cases
 
+    chosen = _PREPARE if names is None else tuple(names)
     for mode in MODES:
         df = cases(mode)
-        for name in ENCODERS:
+        for name in chosen:
             embed(df, name, batch_size=batch_size, device=device)
 
 

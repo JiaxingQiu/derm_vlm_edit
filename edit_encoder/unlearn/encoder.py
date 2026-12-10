@@ -1,8 +1,9 @@
 """Tuned encoder: a frozen base plus a last-block LoRA.
 
 Registered names are ``unpredemb-{base}-{objective}`` with base in
-``dinov2``, ``panderm``, ``biomedclip`` and objective in ``jepa``, ``dino``,
-``byol``. ``alpha = 0`` is the original encoder. ``alpha = 1`` is the adapter.
+``dinov2``, ``panderm``, ``biomedclip``, ``monet``, ``dermfm`` and objective
+in ``jepa``, ``dino``, ``byol``. ``alpha = 0`` is the original encoder.
+``alpha = 1`` is the adapter.
 """
 
 from __future__ import annotations
@@ -22,7 +23,9 @@ if str(_REPO) not in sys.path:
 from reasonedit.encoders.base import ImageEncoder
 from reasonedit.encoders.images import load_rgb
 from reasonedit.encoders.biomedclip import BiomedCLIPEncoder
+from reasonedit.encoders.dermfm import DermFMEncoder
 from reasonedit.encoders.dinov2 import DINOv2Encoder
+from reasonedit.encoders.monet import MONETEncoder
 from reasonedit.encoders.panderm import PanDermEncoder
 
 from edit_encoder.shared.lora import attach, load_weights, read_checkpoint, set_alpha
@@ -33,6 +36,8 @@ _BASES = {
     "dinov2": DINOv2Encoder,
     "panderm": PanDermEncoder,
     "biomedclip": BiomedCLIPEncoder,
+    "monet": MONETEncoder,
+    "dermfm": DermFMEncoder,
 }
 
 
@@ -112,9 +117,10 @@ class UnpredEmbEncoder(ImageEncoder):
 def vision_module(encoder: ImageEncoder) -> nn.Module:
     """Vision trunk. CLIP models also carry a text tower, which stays untouched."""
     model = encoder._model
-    visual = getattr(model, "visual", None)
-    if isinstance(visual, nn.Module):
-        return visual
+    for name in ("visual", "vision_model"):
+        visual = getattr(model, name, None)
+        if isinstance(visual, nn.Module):
+            return visual
     return model
 
 
@@ -151,6 +157,8 @@ def _embed_chunk(encoder: ImageEncoder, images: list[Image.Image]) -> torch.Tens
     if isinstance(encoder, BiomedCLIPEncoder):
         pixels = torch.stack([encoder._preprocess(image) for image in images]).to(encoder._device)
         return encoder._model.encode_image(pixels).float()
+    if isinstance(encoder, (MONETEncoder, DermFMEncoder)):
+        return encoder._embed(images)
     raise TypeError(f"No training forward for {type(encoder).__name__}")
 
 

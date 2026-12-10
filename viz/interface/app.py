@@ -256,7 +256,7 @@ def _dx_distribution(df, mode: str):
 
 
 _METRIC_KS = (1, 5, 10)
-_BASE_ENCODERS = ("panderm", "dinov2", "biomedclip")
+_BASE_ENCODERS = ("panderm", "dinov2", "biomedclip", "monet", "dermfm", "dermfm-aligned")
 
 
 def _parse_top_k(value) -> int | None:

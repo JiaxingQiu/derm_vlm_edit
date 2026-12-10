@@ -27,7 +27,9 @@ if str(_REPO) not in sys.path:
 
 from reasonedit.encoders.base import ImageEncoder
 from reasonedit.encoders.biomedclip import BiomedCLIPEncoder
+from reasonedit.encoders.dermfm import DermFMEncoder
 from reasonedit.encoders.dinov2 import DINOv2Encoder
+from reasonedit.encoders.monet import MONETEncoder
 from reasonedit.encoders.panderm import PanDermEncoder
 
 from edit_encoder.shared.cache import run_dir
@@ -38,6 +40,8 @@ _BASES = {
     "dinov2": DINOv2Encoder,
     "panderm": PanDermEncoder,
     "biomedclip": BiomedCLIPEncoder,
+    "monet": MONETEncoder,
+    "dermfm": DermFMEncoder,
 }
 
 _FIXED_METHODS = ("linear", "last_block")

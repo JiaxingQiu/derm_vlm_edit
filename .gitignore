@@ -31,7 +31,15 @@ ckpts/
 wandb/
 log/
 docs/
+weights/
+vendor/
 
+# Model weight files (download locally)
+*.pth
+*.pt
+*.ckpt
+*.safetensors
+*.onnx
 
 ssh
 tokens*

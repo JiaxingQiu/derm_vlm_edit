@@ -26,7 +26,7 @@ from utils.cases import cases
 
 from reasonedit.encoders import get_image_encoder
 
-from edit_encoder.learn_y.augment import normalize, partners_for
+from edit_encoder.learn_y.augment import balance_summary, normalize, setup
 from edit_encoder.learn_y.encoder import checkpoint_file
 from edit_encoder.learn_y.objectives import make_objective
 from edit_encoder.learn_y.train import (
@@ -57,7 +57,6 @@ class BlockConfig:
     batch_size: int = 32
     checkpoint: Path | None = None
     overwrite: bool = False
-    balanced: bool = False
     top_k: int | None = None
     aug: str | None = None
 
@@ -83,7 +82,6 @@ def train_block(config: BlockConfig) -> Path:
     split = get_split(config.seed)
     print("[learn_y/last_block] shared split\n" + describe(split), flush=True)
     train_rows, val_rows = _rows(frame, split["train"]), _rows(frame, split["val"])
-    partners = partners_for(config.aug, train_rows)
     if len(train_rows) < 2:
         raise RuntimeError(f"Only {len(train_rows)} labelled training images")
 
@@ -108,13 +106,21 @@ def train_block(config: BlockConfig) -> Path:
         f"batch={config.batch_size} device={device}"
         + (f" aug={config.aug}" if config.aug else "")
     )
+    plan = None
+    if config.aug:
+        plan = setup(config.aug, train_rows)
+        if plan.aug == "mixup":
+            plan.load_bank(encoder, train_rows, max(int(config.batch_size), 1))
+        print(balance_summary(train_rows), flush=True)
     history: dict[str, list] = {"epoch": [], "train": [], "val": [], "lr": []}
     best_val = float("inf")
     wait = 0
     for epoch in range(config.epochs):
+        if plan is not None and plan.aug == "mixup_adapt":
+            plan.load_bank(encoder, train_rows, max(int(config.batch_size), 1))
         lr = optimizer.param_groups[0]["lr"]
         block.train()
-        train_loss = _mean_loss(encoder, objective, train_rows, config, optimizer=optimizer, partners=partners)
+        train_loss = _mean_loss(encoder, objective, train_rows, config, optimizer=optimizer, plan=plan)
         block.eval()
         val_loss = _mean_loss(encoder, objective, val_rows, config, optimizer=None)
         history["epoch"].append(epoch + 1)
@@ -176,9 +182,8 @@ def _parse() -> BlockConfig:
     parser.add_argument("--patience", type=int, default=3)
     parser.add_argument("--checkpoint", type=Path, default=None)
     parser.add_argument("--overwrite", action="store_true")
-    parser.add_argument("--balanced", action="store_true", help="class-balanced batch sampling")
     parser.add_argument("--top-k", type=int, default=None, help="keep only the top-K most prevalent diagnoses")
-    parser.add_argument("--aug", default=None, choices=["mixup", "interp_pixel"])
+    parser.add_argument("--aug", default=None, choices=["mixup", "mixup_adapt", "interp_pixel"])
     args = parser.parse_args()
     return BlockConfig(
         encoder=args.encoder,
@@ -192,7 +197,6 @@ def _parse() -> BlockConfig:
         batch_size=args.batch_size,
         checkpoint=args.checkpoint,
         overwrite=args.overwrite,
-        balanced=args.balanced,
         top_k=args.top_k,
         aug=args.aug,
     )

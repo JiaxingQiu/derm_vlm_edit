@@ -28,7 +28,6 @@ class LearnYEditor:
         patience: int | None = None,
         batch_size: int | None = None,
         temperature: float = 0.07,
-        balanced: bool = False,
         top_k: int | None = None,
         aug: str | None = None,
         **_ignored,
@@ -48,7 +47,6 @@ class LearnYEditor:
             patience=patience,
             batch_size=batch_size,
             temperature=temperature,
-            balanced=balanced,
             top_k=top_k,
             aug=aug,
         )

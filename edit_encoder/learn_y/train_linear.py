@@ -53,7 +53,6 @@ class LinearConfig:
     batch_size: int = 64
     checkpoint: Path | None = None
     overwrite: bool = False
-    balanced: bool = False
     top_k: int | None = None
 
 
@@ -115,11 +114,11 @@ def train_linear(config: LinearConfig) -> Path:
         lr = optimizer.param_groups[0]["lr"]
         W.train()
         objective.train()
-        train_loss = _epoch_loss(W, objective, train_z, train_labels, config.batch_size, optimizer, balanced=config.balanced)
+        train_loss = _epoch_loss(W, objective, train_z, train_labels, config.batch_size, optimizer)
         W.eval()
         objective.eval()
         with torch.no_grad():
-            val_loss = _epoch_loss(W, objective, val_z, val_labels, config.batch_size, None, balanced=False)
+            val_loss = _epoch_loss(W, objective, val_z, val_labels, config.batch_size, None)
         history["epoch"].append(epoch + 1)
         history["train"].append(train_loss)
         history["val"].append(val_loss)
@@ -143,58 +142,12 @@ def train_linear(config: LinearConfig) -> Path:
     return dest
 
 
-def _balanced_index_batches(labels: list[str], batch_size: int) -> list[list[int]]:
-    """Build class-balanced index batches for precomputed embeddings.
-
-    Each batch draws ``max(batch_size // n_classes, 2)`` indices per class
-    (with wrap-around for rare classes), guaranteeing every class appears ≥2
-    times. Helps both SupCon (needs positive pairs) and InfoNCE (balanced
-    gradient).
-    """
-    from collections import defaultdict
-    by_class: dict[str, list[int]] = defaultdict(list)
-    for i, label in enumerate(labels):
-        by_class[label].append(i)
-    classes = sorted(by_class)
-    n_classes = len(classes)
-    per_class = max(batch_size // n_classes, 2)
-    actual_bs = per_class * n_classes
-    n_batches = max(len(labels) // actual_bs, 1)
-
-    pools: dict[str, list[int]] = {}
-    for cls in classes:
-        pool = list(by_class[cls])
-        random.shuffle(pool)
-        pools[cls] = pool
-
-    batches: list[list[int]] = []
-    cursors: dict[str, int] = {cls: 0 for cls in classes}
-    for _ in range(n_batches):
-        batch: list[int] = []
-        for cls in classes:
-            pool = pools[cls]
-            for _ in range(per_class):
-                if cursors[cls] >= len(pool):
-                    random.shuffle(pool)
-                    cursors[cls] = 0
-                batch.append(pool[cursors[cls]])
-                cursors[cls] += 1
-        random.shuffle(batch)
-        batches.append(batch)
-    return batches
-
-
-def _epoch_loss(W, objective, z, labels, batch_size, optimizer, *, balanced=False):
+def _epoch_loss(W, objective, z, labels, batch_size, optimizer):
     updating = optimizer is not None
-    if updating and balanced:
-        idx_batches = _balanced_index_batches(labels, batch_size)
-    elif updating:
-        indices = list(range(len(z)))
+    indices = list(range(len(z)))
+    if updating:
         random.shuffle(indices)
-        idx_batches = [indices[s:s + batch_size] for s in range(0, len(indices), batch_size)]
-    else:
-        indices = list(range(len(z)))
-        idx_batches = [indices[s:s + batch_size] for s in range(0, len(indices), batch_size)]
+    idx_batches = [indices[s:s + batch_size] for s in range(0, len(indices), batch_size)]
     total, seen = 0.0, 0
     for idx in idx_batches:
         batch_z = z[idx]
@@ -272,7 +225,6 @@ def _parse() -> LinearConfig:
     parser.add_argument("--patience", type=int, default=10)
     parser.add_argument("--checkpoint", type=Path, default=None)
     parser.add_argument("--overwrite", action="store_true")
-    parser.add_argument("--balanced", action="store_true", help="class-balanced batch sampling")
     parser.add_argument("--top-k", type=int, default=None, help="keep only the top-K most prevalent diagnoses")
     args = parser.parse_args()
     return LinearConfig(
@@ -287,7 +239,6 @@ def _parse() -> LinearConfig:
         batch_size=args.batch_size,
         checkpoint=args.checkpoint,
         overwrite=args.overwrite,
-        balanced=args.balanced,
         top_k=args.top_k,
     )
 

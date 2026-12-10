@@ -186,7 +186,7 @@ def _parse():
     parser.add_argument("--device", default=None)
     parser.add_argument("--no-cache", action="store_true")
     parser.add_argument("--top-k", type=int, default=None, help="first kNN table uses the top-K training diagnoses; embeddings cover every image")
-    parser.add_argument("--aug", default=None, choices=["mixup", "interp_pixel"])
+    parser.add_argument("--aug", default=None, choices=["mixup", "mixup_adapt", "interp_pixel"])
     args = parser.parse_args()
     ks = tuple(int(part) for part in args.ks.split(",") if part.strip())
     return evaluate(

@@ -29,7 +29,7 @@ from utils.cases import cases
 from reasonedit.encoders import get_image_encoder
 from reasonedit.encoders.images import load_rgb
 
-from edit_encoder.learn_y.augment import expand_embeddings, expand_images, normalize, partners_for
+from edit_encoder.learn_y.augment import balance_summary, normalize, setup
 from edit_encoder.learn_y.data import filter_labels
 from edit_encoder.learn_y.encoder import checkpoint_file, embed, vision_module
 from edit_encoder.learn_y.objectives import make_objective
@@ -55,7 +55,6 @@ class TrainConfig:
     batch_size: int = 32
     checkpoint: Path | None = None
     overwrite: bool = False
-    balanced: bool = False
     top_k: int | None = None
     aug: str | None = None
 
@@ -77,7 +76,6 @@ def train(config: TrainConfig) -> Path:
     split = get_split(config.seed)
     print("[learn_y] shared split\n" + describe(split), flush=True)
     train_rows, val_rows = _rows(frame, split["train"]), _rows(frame, split["val"])
-    partners = partners_for(config.aug, train_rows)
     if len(train_rows) < 2:
         raise RuntimeError(f"Only {len(train_rows)} labeled training images")
     encoder = get_image_encoder(config.encoder, device=device, pool=config.pool)
@@ -95,12 +93,20 @@ def train(config: TrainConfig) -> Path:
         f"train={len(train_rows)} val={len(val_rows)} batch={config.batch_size} device={device}"
         + (f" aug={config.aug}" if config.aug else "")
     )
+    plan = None
+    if config.aug:
+        plan = setup(config.aug, train_rows)
+        if plan.aug == "mixup":
+            plan.load_bank(encoder, train_rows, max(int(config.batch_size), 1))
+        print(balance_summary(train_rows), flush=True)
     history = {"epoch": [], "train": [], "val": [], "lr": []}
     best_val = float("inf")
     wait = 0
     for epoch in range(config.epochs):
+        if plan is not None and plan.aug == "mixup_adapt":
+            plan.load_bank(encoder, train_rows, max(int(config.batch_size), 1))
         lr = optimizer.param_groups[0]["lr"]
-        train_loss = _mean_loss(encoder, objective, train_rows, config, optimizer=optimizer, partners=partners)
+        train_loss = _mean_loss(encoder, objective, train_rows, config, optimizer=optimizer, plan=plan)
         val_loss = _mean_loss(encoder, objective, val_rows, config, optimizer=None)
         history["epoch"].append(epoch + 1)
         history["train"].append(train_loss)
@@ -133,78 +139,32 @@ def _rows(frame, ids: list[str]) -> list[dict]:
     return [by_id[case_id] for case_id in ids if case_id in by_id]
 
 
-def _balanced_batches(rows, batch_size: int) -> list[list[dict]]:
-    """Build class-balanced batches for training.
-
-    Each batch draws ``ceil(batch_size / n_classes)`` samples per class
-    (with replacement for rare classes), so every class appears ≥2 times.
-    Total samples per epoch ≈ original dataset size (rounded to whole batches).
-    """
-    from collections import defaultdict
-    by_class: dict[str, list[dict]] = defaultdict(list)
-    for row in rows:
-        by_class[str(row["y16"])].append(row)
-    classes = sorted(by_class)
-    n_classes = len(classes)
-    per_class = max(batch_size // n_classes, 2)  # ≥2 so SupCon always has a positive pair
-    actual_bs = per_class * n_classes
-    n_batches = max(len(rows) // actual_bs, 1)
-
-    # shuffle each class pool independently
-    pools: dict[str, list[dict]] = {}
-    for cls in classes:
-        pool = list(by_class[cls])
-        random.shuffle(pool)
-        pools[cls] = pool
-
-    batches: list[list[dict]] = []
-    cursors: dict[str, int] = {cls: 0 for cls in classes}
-    for _ in range(n_batches):
-        batch: list[dict] = []
-        for cls in classes:
-            pool = pools[cls]
-            for _ in range(per_class):
-                if cursors[cls] >= len(pool):
-                    random.shuffle(pool)
-                    cursors[cls] = 0
-                batch.append(pool[cursors[cls]])
-                cursors[cls] += 1
-        random.shuffle(batch)
-        batches.append(batch)
-    return batches
-
-
-def _mean_loss(encoder, objective, rows, config, *, optimizer, partners=None) -> float:
+def _mean_loss(encoder, objective, rows, config, *, optimizer, plan=None) -> float:
     updating = optimizer is not None
     objective.train(updating)
-    aug = getattr(config, "aug", None) if updating else None
+    if not updating:
+        plan = None
     if not rows:
         return float("nan")
-    if updating and getattr(config, "balanced", False):
-        batches = _balanced_batches(rows, config.batch_size)
-    elif updating:
-        order = list(rows)
+    step = max(int(config.batch_size), 1)
+    order = list(rows)
+    if updating:
         random.shuffle(order)
-        step = max(int(config.batch_size), 1)
-        batches = [order[s:s + step] for s in range(0, len(order), step)]
-    else:
-        # validation: sequential, no oversampling
-        step = max(int(config.batch_size), 1)
-        batches = [rows[s:s + step] for s in range(0, len(rows), step)]
+    batches = [order[start:start + step] for start in range(0, len(order), step)]
     total = 0.0
     seen = 0
     for batch in batches:
         images = [load_rgb(row["path"]) for row in batch]
         labels = [str(row["y16"]) for row in batch]
         paths = [row["path"] for row in batch]
-        if aug:
-            images, labels = expand_images(aug, images, labels, paths, partners)
+        if plan is not None:
+            images, labels = plan.add_images(images, labels, paths)
         if updating:
             optimizer.zero_grad(set_to_none=True)
         with torch.set_grad_enabled(updating):
             online = embed(encoder, images, chunk=len(images))
-            if aug:
-                online, labels = expand_embeddings(aug, online, labels)
+            if plan is not None:
+                online, labels = plan.add_embeddings(online, labels, paths)
             loss = objective(online, labels)
         if updating:
             loss.backward()
@@ -255,9 +215,8 @@ def _parse() -> TrainConfig:
     parser.add_argument("--patience", type=int, default=3)
     parser.add_argument("--checkpoint", type=Path, default=None)
     parser.add_argument("--overwrite", action="store_true")
-    parser.add_argument("--balanced", action="store_true", help="class-balanced batch sampling")
     parser.add_argument("--top-k", type=int, default=None, help="keep only the top-K most prevalent diagnoses")
-    parser.add_argument("--aug", default=None, choices=["mixup", "interp_pixel"])
+    parser.add_argument("--aug", default=None, choices=["mixup", "mixup_adapt", "interp_pixel"])
     args = parser.parse_args()
     return TrainConfig(
         encoder=args.encoder,
@@ -274,7 +233,6 @@ def _parse() -> TrainConfig:
         batch_size=args.batch_size,
         checkpoint=args.checkpoint,
         overwrite=args.overwrite,
-        balanced=args.balanced,
         top_k=args.top_k,
         aug=args.aug,
     )

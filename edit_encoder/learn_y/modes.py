@@ -34,7 +34,6 @@ def train(
     patience: int | None = None,
     batch_size: int | None = None,
     temperature: float = 0.07,
-    balanced: bool = False,
     top_k: int | None = None,
     aug: str | None = None,
 ) -> Path:
@@ -63,7 +62,6 @@ def train(
             seed=seed,
             overwrite=overwrite,
             device=device,
-            balanced=balanced,
             top_k=top_k,
         ))
 
@@ -81,7 +79,6 @@ def train(
             seed=seed,
             overwrite=overwrite,
             device=device,
-            balanced=balanced,
             top_k=top_k,
             aug=aug,
         ))
@@ -101,7 +98,6 @@ def train(
             seed=seed,
             overwrite=overwrite,
             device=device,
-            balanced=balanced,
             top_k=top_k,
             aug=aug,
         ))

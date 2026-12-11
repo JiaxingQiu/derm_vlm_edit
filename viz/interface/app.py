@@ -341,7 +341,8 @@ def _dx_distribution(df, column: str):
     for dx in all_dx:
         is_dx = (labels == dx).to_numpy()
         counts = [int(is_dx[masks[s]].sum()) for s in splits]
-        rows.append({"name": dx, "counts": counts})
+        if any(c > 0 for c in counts):
+            rows.append({"name": dx, "counts": counts})
     totals = [int(masks[s].sum()) for s in splits]
     caption = "  ".join(f"{s} {t}" for s, t in zip(splits, totals))
     return {

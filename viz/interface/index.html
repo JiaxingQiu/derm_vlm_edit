@@ -76,7 +76,7 @@
       <label>pretrained <select id="pretrained"></select></label>
       <label>edit image <select id="image"></select></label>
       <label>edit y <select id="y"></select></label>
-      <label title="Column the Y edit is trained on. This picks the checkpoint. It does nothing when edit y is none.">train label <select id="train"></select></label>
+      <label id="train-label" title="Column the Y edit is trained on. This picks the checkpoint. Hidden when edit y is none." style="display:none">train label <select id="train"></select></label>
       <label>mode <select id="mode"></select></label>
       <label>layout <select id="layout"></select></label>
       <button id="run" type="button">Run</button>
@@ -753,6 +753,10 @@
       fill(document.getElementById("mode"), meta.modes.map(n => [n, n]), "dscope");
       fill(document.getElementById("layout"), meta.layouts.map(n => [n, n]), "umap");
       fill(document.getElementById("train"), Object.entries(meta.train_labels || {y16: "y16", y_mid: "y_mid", y3: "y3"}), "y16");
+      document.getElementById("y").addEventListener("change", () => {
+        document.getElementById("train-label").style.display =
+          document.getElementById("y").value === "none" ? "none" : "";
+      });
       fill(document.getElementById("color"), Object.entries(meta.columns), "y16");
       say(meta.ready.length + " cached combos. " + meta.pretrained.length + " pretrained encoders, " + meta.image_edits.length + " image edits, " + meta.modes.length + " modes.");
     }).catch(err => say("Failed to load metadata: " + err, true));

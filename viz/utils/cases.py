@@ -43,11 +43,16 @@ def cases(mode: str) -> pd.DataFrame:
     df = df.loc[present].sort_values("case_id").reset_index(drop=True)
     for column in (*META, "y_mid"):
         df[column] = df[column].fillna("unknown").astype(str)
+    # Drop images whose y16 diagnosis is unresolved (MIDAS rows disagree).
+    # These are excluded from the split, training, and scoring anyway.
+    n_before = len(df)
+    df = df.loc[df["y16"].astype(str) != "unknown"].reset_index(drop=True)
+    dropped = n_before - len(df)
     df = _join_ai_labels(df)
-    print(
-        f"[cases] {len(df)} {mode} images, "
-        f"{df['y16'].nunique()} y16, {df['y_mid'].nunique()} y_mid"
-    )
+    msg = f"[cases] {len(df)} {mode} images, {df['y16'].nunique()} y16, {df['y_mid'].nunique()} y_mid"
+    if dropped:
+        msg += f" ({dropped} y16-unknown dropped)"
+    print(msg)
     return df
 
 

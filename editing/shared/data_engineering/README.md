@@ -3,9 +3,14 @@
 This directory holds the canonical label definitions for all downstream tasks
 (data normalisation, editing, edit-encoder training and evaluation).
 
-The single source of truth is **`normalize_dx.py`**. `Y16_TO_Y_MID` is the
-mapping below. `to_y_mid()` and `match_y_mid()` collapse free text the same
-way y3 does: the y16 rules run first, then this dictionary.
+The single source of truth for the taxonomy is **`normalize_dx.py`**.
+`Y16_TO_Y_MID` is the mapping below. `to_y_mid()` and `match_y_mid()` collapse
+free text the same way y3 does: the y16 rules run first, then this dictionary.
+
+The single source of truth for the MIDAS image table is **`midas.py`**.
+`load_midas(mode)` is what the encoder and the viz plot. It drops a lesion
+whose y16 labels disagree. `by_case()` keeps every case for annotation
+scoring, and can still return a `y_mid` when those y16 labels share one group.
 
 It defines three granularity levels of the diagnosis taxonomy:
 

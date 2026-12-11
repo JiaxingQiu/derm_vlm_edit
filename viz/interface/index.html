@@ -757,6 +757,15 @@
         document.getElementById("train-label").style.display =
           document.getElementById("y").value === "none" ? "none" : "";
       });
+      /* When pretrained changes, reset every other row-1 dropdown to its default */
+      document.getElementById("pretrained").addEventListener("change", () => {
+        document.getElementById("image").value = "none";
+        document.getElementById("y").value = "none";
+        document.getElementById("train").value = "y16";
+        document.getElementById("train-label").style.display = "none";
+        document.getElementById("mode").value = "dscope";
+        document.getElementById("layout").value = "umap";
+      });
       fill(document.getElementById("color"), Object.entries(meta.columns), "y16");
       say(meta.ready.length + " cached combos. " + meta.pretrained.length + " pretrained encoders, " + meta.image_edits.length + " image edits, " + meta.modes.length + " modes.");
     }).catch(err => say("Failed to load metadata: " + err, true));

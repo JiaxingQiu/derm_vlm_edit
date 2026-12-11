@@ -50,16 +50,20 @@ _AI_LABELS_DIR = REPO / "edit_encoder" / "unlearn" / "label_spurious" / "ai_labe
 _EXCLUDE_MODELS = ("opus48",)
 
 
-def _binary_columns(table: pd.DataFrame) -> list[str]:
-    """Yes/no label columns. Continuous scores stay out of the color menu."""
+def _label_columns(table: pd.DataFrame) -> list[str]:
+    """Discrete label columns (binary or 3-class). Continuous scores stay out."""
     keep = []
     for column in table.columns:
         if column == "case_id" or column.endswith(("_score", "_density")):
             continue
         values = set(pd.to_numeric(table[column], errors="coerce").dropna().unique())
-        if values and values <= {-1.0, 0.0, 1.0}:
+        if values and values <= {-1.0, 0.0, 1.0, 2.0}:
             keep.append(column)
     return keep
+
+
+# backward compat
+_binary_columns = _label_columns
 
 
 def _discover_ai_columns() -> dict[str, str]:
@@ -89,17 +93,23 @@ def _join_ai_labels(df: pd.DataFrame) -> pd.DataFrame:
             continue
         labels = pd.read_csv(csv)
         labels["case_id"] = labels["case_id"].astype(str)
-        binary_cols = [
-            c for c in _binary_columns(labels)
+        label_cols = [
+            c for c in _label_columns(labels)
             if c in AI_LABEL_COLUMNS and c not in df.columns
         ]
-        if not binary_cols:
+        if not label_cols:
             continue
-        for col in binary_cols:
-            labels[col] = labels[col].map({1: "yes", 0: "no"}).fillna("unknown")
-        keep = ["case_id"] + binary_cols
+        for col in label_cols:
+            vals = set(pd.to_numeric(labels[col], errors="coerce").dropna().unique())
+            if vals <= {-1.0, 0.0, 1.0}:
+                labels[col] = labels[col].map({1: "yes", 0: "no"}).fillna("unknown")
+            else:
+                labels[col] = labels[col].map(
+                    {0: "none", 1: "peripheral", 2: "overlay"}
+                ).fillna("unknown")
+        keep = ["case_id"] + label_cols
         df = df.merge(labels[keep], on="case_id", how="left")
-        for col in binary_cols:
+        for col in label_cols:
             df[col] = df[col].fillna("unknown")
     return df
 

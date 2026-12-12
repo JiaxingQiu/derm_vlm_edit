@@ -11,7 +11,7 @@
 #SBATCH --output=log/slurm-%x-%j.out
 #SBATCH --error=log/slurm-%x-%j.err
 
-# One model, one p, three bootstrap draws (default). Finished draws are skipped on resubmit.
+# One model, one p, one draw (default). Finished draws are skipped on resubmit.
 #
 #   sbatch run_hartvigsen.sbatch medgemma 10
 #   sbatch run_hartvigsen.sbatch medgemma 50 --n-draws 10

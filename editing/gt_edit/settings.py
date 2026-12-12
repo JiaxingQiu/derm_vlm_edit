@@ -33,7 +33,8 @@ TEXT_ENCODER = "sbert"
 IMAGE_POOL = "cls"
 
 P_GRID = (10, 25, 50, 75, 90)
-N_DRAWS = 3
+# One draw is the run. Pass --n-draws to bootstrap more.
+N_DRAWS = 1
 BASE_SEED = 42
 USER = "gt"
 MODELS = ("medgemma", "dermatollama")

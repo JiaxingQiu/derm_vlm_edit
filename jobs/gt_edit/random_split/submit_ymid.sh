@@ -14,7 +14,8 @@ submit() {
     local model=$2
     local p=$3
     shift 3
-    sbatch "$script" "$model" "$p" "$@"
+    # The archived ablation used three draws. The live default is one.
+    sbatch "$script" "$model" "$p" --n-draws 3 "$@"
 }
 
 for p in "${P_VALUES[@]}"; do

@@ -61,10 +61,16 @@ def _axes(scaler_dataset, image_encoder, crop, reject_mode, lang_scaler, tune_re
     )
 
 
+def _path_axes(axes):
+    """Folder knobs only. ``split`` is stored in meta.json and does not name the folder."""
+    return {key: value for key, value in axes.items() if key != "split"}
+
+
 def _pending(perturb, ood, model_short, p, draw_ids, overwrite, resume, axes):
     pending = []
+    path_axes = _path_axes(axes)
     for draw in draw_ids:
-        root = S.draw_dir(model_short, p, draw, **axes)
+        root = S.draw_dir(model_short, p, draw, **path_axes)
         perturb_out = root / "perturb"
         ood_out = root / "ood"
         do_perturb = perturb.eval.needs_compute(
@@ -166,8 +172,9 @@ def run(model_short, p, *, n_draws, draw_offset, overwrite, resume,
         tune_reject_every=axes["tune_reject_every"],
     )
     try:
+        path_axes = _path_axes(axes)
         for draw in draw_ids:
-            root = S.draw_dir(model_short, p, draw, **axes)
+            root = S.draw_dir(model_short, p, draw, **path_axes)
             perturb_out = root / "perturb"
             ood_out = root / "ood"
             do_perturb = perturb.eval.needs_compute(

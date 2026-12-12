@@ -44,17 +44,11 @@ Finished draws are skipped on resubmit. View results with [`notebooks/gt_edit.ip
 
 ```bash
 cd derm_vlm_edit/jobs/gt_edit
-for p in 10 25 50 75 90; do
-  sbatch run_hartvigsen.sbatch medgemma $p \
-    --image-encoder dermfm --lang-scaler 0 --crop yolo_lesion \
-    --reject-mode auto --tune-reject-every 25 --split ymid
-  sbatch run_cama.sbatch dermatollama $p \
-    --image-encoder dermfm --lang-scaler 0 --crop yolo_lesion \
-    --reject-mode auto --tune-reject-every 25 --split ymid
-done
+sbatch run_hartvigsen.sbatch medgemma 25
+sbatch run_cama.sbatch dermatollama 25
 ```
 
-Add `--n-draws 10` on a line to increase draws beyond the default 3.
+Add `--n-draws 3` on a line to bootstrap beyond the default of one draw.
 
 ## Known limitation
 

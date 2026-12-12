@@ -1,13 +1,18 @@
 #!/usr/bin/env python3
-"""Ground-truth edits: sample p% of a VLM's y16 errors, bootstrap, score.
+"""Ground-truth edits: sample p% of a VLM's errors, bootstrap, score.
+
+Errors and scores use ``config.NORM_ANSWER`` (default y_mid).
 
 The VLM loads once. Each draw builds a new codebook from that draw's sample
 and reuses the perturb and OOD scorers. Results land under
 results/gt_edit/{tag}/{model}/p{p}/b{draw}/, away from the human-annotation
 runs. A finished draw is skipped, so a resubmit continues.
 
-Default config: dscope retrieval, PanDerm encoder, dscope scaler with
-lang_scaler=1 (image-dominant). Override via settings.py or --scaler-dataset.
+Default config: dscope retrieval, DermFM encoder, image-only keys
+(lang_scaler=0), YOLO lesion crop, and the auto gate retuned every 25 edits.
+Pass --image-encoder panderm --lang-scaler 1 --crop none --reject-mode fixed
+for the old dual PanDerm baseline. Other towers: monet, biomedclip, dinov2,
+dermfm-aligned. Override the scaler dataset with --scaler-dataset.
 
     python run.py --model medgemma --p 10
     python run.py --model dermatollama --p 50 --draw-offset 4 --n-draws 6
@@ -44,10 +49,22 @@ def _suite_cls():
     return module.Suite, module.PERTURB_ROOT, module.OOD_ROOT
 
 
-def _pending(perturb, ood, model_short, p, draw_ids, overwrite, resume, scaler_dataset=None):
+def _axes(scaler_dataset, image_encoder, crop, reject_mode, lang_scaler, tune_reject_every, split):
+    return dict(
+        scaler_dataset=scaler_dataset,
+        image_encoder=image_encoder,
+        crop=crop,
+        reject_mode=reject_mode,
+        lang_scaler=lang_scaler,
+        tune_reject_every=tune_reject_every,
+        split=split,
+    )
+
+
+def _pending(perturb, ood, model_short, p, draw_ids, overwrite, resume, axes):
     pending = []
     for draw in draw_ids:
-        root = S.draw_dir(model_short, p, draw, scaler_dataset)
+        root = S.draw_dir(model_short, p, draw, **axes)
         perturb_out = root / "perturb"
         ood_out = root / "ood"
         do_perturb = perturb.eval.needs_compute(
@@ -61,15 +78,23 @@ def _pending(perturb, ood, model_short, p, draw_ids, overwrite, resume, scaler_d
     return pending
 
 
-def _write_meta(root, model_short, p, draw, seed, n_errors, n_correct, edited, ood_rows):
+def _write_meta(root, model_short, p, draw, seed, n_errors, n_correct, edited, ood_rows, axes):
+    import config as C
+
     payload = {
         "model": model_short,
         "p": p,
         "draw": draw,
         "seed": seed,
+        "norm_answer": C.NORM_ANSWER,
         "retrieval_image": S.RETRIEVAL_IMAGE,
-        "image_encoder": S.IMAGE_ENCODER,
-        "scaler_dataset": S.SCALER_DATASET,
+        "image_encoder": axes["image_encoder"],
+        "crop": axes["crop"],
+        "reject_mode": axes["reject_mode"],
+        "tune_reject_every": axes["tune_reject_every"],
+        "split": axes["split"],
+        "lang_scaler": axes["lang_scaler"],
+        "scaler_dataset": axes["scaler_dataset"],
         "n_errors": n_errors,
         "n_correct": n_correct,
         "n_edited": len(edited),
@@ -81,13 +106,26 @@ def _write_meta(root, model_short, p, draw, seed, n_errors, n_correct, edited, o
     return payload
 
 
-def run(model_short, p, *, n_draws, draw_offset, overwrite, resume, scaler_dataset=None):
-    scaler_dataset = scaler_dataset or S.SCALER_DATASET
+def run(model_short, p, *, n_draws, draw_offset, overwrite, resume,
+        scaler_dataset=None, image_encoder=None, crop=None, reject_mode=None,
+        lang_scaler=None, tune_reject_every=None, split=None):
+    axes = _axes(
+        scaler_dataset or S.SCALER_DATASET,
+        image_encoder or S.IMAGE_ENCODER,
+        crop or S.CROP,
+        reject_mode or S.REJECT_MODE,
+        S.LANG_SCALER if lang_scaler is None else float(lang_scaler),
+        S.TUNE_REJECT_EVERY if tune_reject_every is None else int(tune_reject_every),
+        split or S.SPLIT,
+    )
     errors, correct = load_cases(model_short, S.RETRIEVAL_IMAGE)
     print(
         f"{model_short}: {len(errors)} errors, {len(correct)} correct, "
         f"p={p} draws={draw_offset}..{draw_offset + n_draws - 1} "
-        f"encoder={S.IMAGE_ENCODER} scaler={scaler_dataset} "
+        f"encoder={axes['image_encoder']} scaler={axes['scaler_dataset']} "
+        f"lang_scaler={axes['lang_scaler']:g} crop={axes['crop']} "
+        f"reject={axes['reject_mode']} tune_reject_every={axes['tune_reject_every']} "
+        f"split={axes['split']} "
         f"retrieval={S.RETRIEVAL_IMAGE}",
         flush=True,
     )
@@ -99,10 +137,14 @@ def run(model_short, p, *, n_draws, draw_offset, overwrite, resume, scaler_datas
     perturb = Suite(perturb_root)
     ood = Suite(ood_root)
     draw_ids = list(range(draw_offset, draw_offset + n_draws))
-    pending = _pending(perturb, ood, model_short, p, draw_ids, overwrite, resume, scaler_dataset)
+    pending = _pending(perturb, ood, model_short, p, draw_ids, overwrite, resume, axes)
     if not pending:
         print(f"{model_short} p={p}: all {len(draw_ids)} draws loaded")
         return
+    if axes["crop"] != "none":
+        from retrieval_crop import apply_crop
+        apply_crop(errors, axes["crop"])
+        apply_crop(correct, axes["crop"])
 
     import config as C
     from retrieval_images import require_present
@@ -114,16 +156,18 @@ def run(model_short, p, *, n_draws, draw_offset, overwrite, resume, scaler_datas
         max_new_tokens=C.MAX_NEW_TOKENS,
         seed=S.BASE_SEED,
         embed_mode=S.EMBED_MODE,
-        image_encoder=S.IMAGE_ENCODER,
+        image_encoder=axes["image_encoder"],
         image_pool=S.IMAGE_POOL,
         text_encoder=S.TEXT_ENCODER,
-        scaler_dataset=scaler_dataset,
-        lang_scaler=S.LANG_SCALER,
+        scaler_dataset=axes["scaler_dataset"],
+        lang_scaler=axes["lang_scaler"],
         reject_threshold=S.REJECT_THRESHOLD,
+        reject_mode=axes["reject_mode"],
+        tune_reject_every=axes["tune_reject_every"],
     )
     try:
         for draw in draw_ids:
-            root = S.draw_dir(model_short, p, draw, scaler_dataset)
+            root = S.draw_dir(model_short, p, draw, **axes)
             perturb_out = root / "perturb"
             ood_out = root / "ood"
             do_perturb = perturb.eval.needs_compute(
@@ -136,9 +180,12 @@ def run(model_short, p, *, n_draws, draw_offset, overwrite, resume, scaler_datas
                 print(f"p={p} b{draw:02d}: loaded", flush=True)
                 continue
             seed = S.BASE_SEED + draw
-            edited, locality, ood_rows = draw_split(errors, correct, p, seed)
+            edited, locality, ood_rows = draw_split(
+                errors, correct, p, seed, split=axes["split"],
+            )
             meta = _write_meta(
                 root, model_short, p, draw, seed, len(errors), len(correct), edited, ood_rows,
+                axes,
             )
             print(
                 f"p={p} b{draw:02d}: edit {meta['n_edited']}  "
@@ -156,7 +203,7 @@ def run(model_short, p, *, n_draws, draw_offset, overwrite, resume, scaler_datas
                 print(perturb.eval.run_suite(
                     editor, vlm, queries, user=S.USER, model_short=model_short,
                     out_dir=perturb_out, locality_edits=locality, seed=S.BASE_SEED,
-                    norm_answer="y16", max_new_tokens=C.MAX_NEW_TOKENS, overwrite=overwrite,
+                    norm_answer=C.NORM_ANSWER, max_new_tokens=C.MAX_NEW_TOKENS, overwrite=overwrite,
                 ), flush=True)
             else:
                 print(f"p={p} b{draw:02d}: perturb loaded", flush=True)
@@ -165,7 +212,7 @@ def run(model_short, p, *, n_draws, draw_offset, overwrite, resume, scaler_datas
                 print(ood.eval.run_suite(
                     editor, vlm, queries, user=S.USER, model_short=model_short,
                     out_dir=ood_out, ood_rows=ood_rows,
-                    norm_answer="y16", max_new_tokens=C.MAX_NEW_TOKENS, overwrite=overwrite,
+                    norm_answer=C.NORM_ANSWER, max_new_tokens=C.MAX_NEW_TOKENS, overwrite=overwrite,
                 ), flush=True)
             else:
                 print(f"p={p} b{draw:02d}: ood loaded", flush=True)
@@ -181,11 +228,23 @@ def run(model_short, p, *, n_draws, draw_offset, overwrite, resume, scaler_datas
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Ground-truth y16 edits, one model and one p.")
+    ap = argparse.ArgumentParser(description="Ground-truth edits, one model and one p.")
     ap.add_argument("--model", required=True, choices=list(S.MODELS))
     ap.add_argument("--p", required=True, type=float)
     ap.add_argument("--n-draws", type=int, default=S.N_DRAWS)
     ap.add_argument("--draw-offset", type=int, default=0)
+    ap.add_argument("--image-encoder", default=S.IMAGE_ENCODER, choices=S.IMAGE_ENCODERS,
+                    help="Retrieval tower. Default is dermfm (DermFM-Zero pre-head vector).")
+    ap.add_argument("--crop", default=S.CROP, choices=S.CROPS,
+                    help="Lesion crop of the retrieval image. Default is yolo_lesion. none keeps the raw dscope file.")
+    ap.add_argument("--reject-mode", default=S.REJECT_MODE, choices=S.REJECT_MODES,
+                    help="fixed is the percentile gate. auto calibrates it from image probes.")
+    ap.add_argument("--tune-reject-every", type=int, default=None,
+                    help="Auto gate retune interval, in edits. Default is settings.TUNE_REJECT_EVERY (25). 0 tunes once at the end of the batch.")
+    ap.add_argument("--split", default=S.SPLIT, choices=S.SPLITS,
+                    help="How the edit fraction of the errors is chosen. ymid keeps each class share. random is unstratified.")
+    ap.add_argument("--lang-scaler", type=float, default=None,
+                    help="Text weight. Default is settings.LANG_SCALER (0, image-only). 1 is the old dual key.")
     ap.add_argument("--scaler-dataset", default=None,
                     help="Override scaler dataset (default: settings.py value).")
     ap.add_argument("--overwrite", action="store_true")
@@ -200,6 +259,12 @@ def main():
         n_draws=args.n_draws, draw_offset=args.draw_offset,
         overwrite=args.overwrite, resume=not args.no_resume,
         scaler_dataset=args.scaler_dataset,
+        image_encoder=args.image_encoder,
+        crop=args.crop,
+        reject_mode=args.reject_mode,
+        lang_scaler=args.lang_scaler,
+        tune_reject_every=args.tune_reject_every,
+        split=args.split,
     )
 
 

@@ -1,4 +1,6 @@
 #!/bin/bash
+# Archived over-p waiter. It submitted the ISIC-scaler p=50 draws now under
+# results/gt_edit/over_p/panderm_dscope_dscope/. New runs are sbatch lines in ../ .
 # Poll scalers.yaml every hour. Once panderm_cls__sbert__dscope appears,
 # submit the two gt_edit jobs and exit.
 set -euo pipefail

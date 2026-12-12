@@ -59,27 +59,33 @@ def _read(path: Path):
     return json.loads(path.read_text())
 
 
-def _draws(model_short: str, p: int, scaler_dataset: str | None = None):
-    root = S.results_base(scaler_dataset) / model_short / f"p{int(p)}"
+def _root(scaler_dataset: str | None = None, base: Path | None = None) -> Path:
+    if base is not None:
+        return Path(base)
+    return S.results_base(scaler_dataset)
+
+
+def _draws(model_short: str, p: int, scaler_dataset: str | None = None, base: Path | None = None):
+    root = _root(scaler_dataset, base) / model_short / f"p{int(p)}"
     if not root.is_dir():
         return []
     return sorted(path for path in root.iterdir() if path.is_dir() and path.name.startswith("b"))
 
 
-def collect(scaler_dataset: str | None = None):
+def collect(scaler_dataset: str | None = None, base: Path | None = None):
     rows = []
-    base = S.results_base(scaler_dataset)
-    if not base.is_dir():
+    root = _root(scaler_dataset, base)
+    if not root.is_dir():
         return rows
-    models = sorted(path.name for path in base.iterdir() if path.is_dir())
+    models = sorted(path.name for path in root.iterdir() if path.is_dir())
     for model_short in models:
         p_dirs = sorted(
-            (path for path in (base / model_short).iterdir() if path.is_dir() and path.name.startswith("p")),
+            (path for path in (root / model_short).iterdir() if path.is_dir() and path.name.startswith("p")),
             key=lambda path: float(path.name[1:]),
         )
         for p_dir in p_dirs:
             p = int(float(p_dir.name[1:]))
-            draws = _draws(model_short, p, scaler_dataset)
+            draws = _draws(model_short, p, scaler_dataset, root)
             for metric, folder, stem, num_key, den_key in COLUMNS:
                 rates, nums, dens = [], [], []
                 for draw in draws:
@@ -121,21 +127,21 @@ def _get_diag(payload, field):
     return d.get(field)
 
 
-def collect_diagnostics(scaler_dataset: str | None = None):
+def collect_diagnostics(scaler_dataset: str | None = None, base: Path | None = None):
     """Collect retrieval accuracy and copy success rate across draws."""
     rows = []
-    base = S.results_base(scaler_dataset)
-    if not base.is_dir():
+    root = _root(scaler_dataset, base)
+    if not root.is_dir():
         return rows
-    models = sorted(p.name for p in base.iterdir() if p.is_dir())
+    models = sorted(p.name for p in root.iterdir() if p.is_dir())
     for model_short in models:
         p_dirs = sorted(
-            (p for p in (base / model_short).iterdir() if p.is_dir() and p.name.startswith("p")),
+            (p for p in (root / model_short).iterdir() if p.is_dir() and p.name.startswith("p")),
             key=lambda p: float(p.name[1:]),
         )
         for p_dir in p_dirs:
             p = int(float(p_dir.name[1:]))
-            draws = _draws(model_short, p, scaler_dataset)
+            draws = _draws(model_short, p, scaler_dataset, root)
             for diag_name, folder, stem, field in DIAG_COLUMNS:
                 values = []
                 for draw in draws:

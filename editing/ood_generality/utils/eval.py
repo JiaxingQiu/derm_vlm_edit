@@ -161,6 +161,7 @@ def _write(out_dir, metric, user, model_short, annot, n_ok, rows, extra=None):
         "model": annot,
         "short_model": model_short,
         "metric": metric,
+        "norm_answer": C.NORM_ANSWER,
         "n": n,
         "n_correct": n_ok,
         "score": n_ok / n if n else 0.0,

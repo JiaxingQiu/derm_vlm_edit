@@ -38,7 +38,8 @@ METRICS = ("reliability", "text_generality", "image_generality")
 
 def _out_dir(model_short: str, scaler: float) -> Path:
     tag = f"{scaler:g}"
-    return S.DERM_EDIT_ROOT / "results" / "gt_edit" / "scaler_ablation" / model_short / f"s{tag}"
+    root = "scaler_ablation" + S.grain_suffix()
+    return S.DERM_EDIT_ROOT / "results" / "gt_edit" / root / model_short / f"s{tag}"
 
 
 def _suite_cls():
@@ -99,7 +100,8 @@ def run(model_short: str, scalers: list[float]):
     config = load_config(
         model_short, device=device, batch_size=1,
         max_new_tokens=C.MAX_NEW_TOKENS, seed=SEED,
-        mode=S.EMBED_MODE, image_encoder=S.IMAGE_ENCODER,
+        # Folders are scaler_ablation/.../s{scaler} and do not name the tower.
+        mode=S.EMBED_MODE, image_encoder="panderm",
         image_encoder_pool=S.IMAGE_POOL, text_encoder=S.TEXT_ENCODER,
         scaler_dataset=S.SCALER_DATASET,
         reject_threshold_pct=S.REJECT_THRESHOLD,
@@ -135,7 +137,7 @@ def run(model_short: str, scalers: list[float]):
         editor.edit(config, edit_ds=queries)
 
         perturb.activate()
-        common = dict(norm_answer="y16", max_new_tokens=C.MAX_NEW_TOKENS)
+        common = dict(norm_answer=C.NORM_ANSWER, max_new_tokens=C.MAX_NEW_TOKENS)
         if "reliability" in missing:
             n_ok, rows = perturb.eval.eval_reliability(editor, vlm, queries, **common)
             _write(out, "reliability", model_short, annot, n_ok, rows)

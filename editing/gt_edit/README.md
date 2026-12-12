@@ -35,20 +35,26 @@ Plain locality is not reported. It scores the same correct cases as OOD locality
 ## Results
 
 ```
-results/gt_edit/panderm_derm_dscope/{model}/p{p}/b{draw}/
+results/gt_edit/dermfm_dscope_dscope_ymid_img_yolo_lesion_auto25/{model}/p{p}/b{draw}/
 ```
 
-Finished draws are skipped on resubmit. View results with [`notebooks/gt_edit_report.ipynb`](../../notebooks/gt_edit_report.ipynb) or `python aggregate.py`.
+Finished draws are skipped on resubmit. View results with [`notebooks/gt_edit.ipynb`](../../notebooks/gt_edit.ipynb) or `python aggregate.py`.
 
 ## Submit
 
 ```bash
 cd derm_vlm_edit/jobs/gt_edit
-for p in 10 25 50 75 90; do sbatch run_hartvigsen.sbatch medgemma $p; done
-for p in 10 25 50 75 90; do sbatch run_cama.sbatch dermatollama $p; done
+for p in 10 25 50 75 90; do
+  sbatch run_hartvigsen.sbatch medgemma $p \
+    --image-encoder dermfm --lang-scaler 0 --crop yolo_lesion \
+    --reject-mode auto --tune-reject-every 25 --split ymid
+  sbatch run_cama.sbatch dermatollama $p \
+    --image-encoder dermfm --lang-scaler 0 --crop yolo_lesion \
+    --reject-mode auto --tune-reject-every 25 --split ymid
+done
 ```
 
-Pass `--n-draws 10` to increase draws beyond the default 3.
+Add `--n-draws 10` on a line to increase draws beyond the default 3.
 
 ## Known limitation
 

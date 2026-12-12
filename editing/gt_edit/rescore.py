@@ -32,7 +32,8 @@ def _rescore_perturb(payload: dict) -> dict | None:
         return None
     n_ok = 0
     for case in payload["cases"]:
-        ok = is_correct(case["pred"], case["human_answer"], case["human_y16"], "y16")
+        grain = payload.get("norm_answer") or "y16"
+        ok = is_correct(case["pred"], case["human_answer"], case["human_y16"], grain)
         case["correct"] = ok
         n_ok += int(ok)
     payload["n_correct"] = n_ok
@@ -47,9 +48,10 @@ def _rescore_ood(payload: dict) -> dict:
     for case in payload["cases"]:
         pred_before = case.get("pred_before") or ""
         pred_after = case.get("pred") or ""
+        grain = payload.get("norm_answer") or "y16"
         y16 = case.get("y16") or case.get("human_y16") or ""
-        ok_before = is_correct(pred_before, y16, y16, "y16")
-        ok_after = is_correct(pred_after, y16, y16, "y16")
+        ok_before = is_correct(pred_before, y16, y16, grain)
+        ok_after = is_correct(pred_after, y16, y16, grain)
         case["correct_before"] = ok_before
         case["correct"] = ok_after
         n_before += int(ok_before)

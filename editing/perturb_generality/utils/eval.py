@@ -23,7 +23,7 @@ METRICS = ("reliability", "text_generality", "image_generality", "locality")
 
 def load_vlm(model_short, *, max_new_tokens, seed, embed_mode, image_encoder,
              image_pool, text_encoder, scaler_dataset, reject_threshold=0.1,
-             lang_scaler=None):
+             lang_scaler=None, reject_mode=None, tune_reject_every=None):
     import torch
     from reasonedit import VQAModel, load_config
     from run_efficacy import resolve_layers
@@ -37,6 +37,8 @@ def load_vlm(model_short, *, max_new_tokens, seed, embed_mode, image_encoder,
         scaler_dataset=scaler_dataset,
         lang_scaler=lang_scaler,
         reject_threshold_pct=reject_threshold,
+        reject_mode=reject_mode,
+        tune_reject_every=tune_reject_every,
     )
     config.editor.fact_template = C.FACT_TEMPLATE
     vlm = VQAModel(config)
@@ -117,6 +119,8 @@ def _preserved(before, after, mode):
     left, right = normalize(before), normalize(after)
     if mode == "y16":
         return bool(left.y16 and right.y16 and left.y16 == right.y16)
+    if mode == "y_mid":
+        return bool(left.y_mid and right.y_mid and left.y_mid == right.y_mid)
     return bool(left.norm and left.norm == right.norm)
 
 
@@ -204,6 +208,7 @@ def _write(out_dir, metric, user, model_short, annot, n_ok, rows):
         "model": annot,
         "short_model": model_short,
         "metric": metric,
+        "norm_answer": C.NORM_ANSWER,
         "n": n,
         "n_correct": n_ok,
         "score": n_ok / n if n else 0.0,

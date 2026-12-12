@@ -68,6 +68,12 @@ class ReasonEdit(nn.Module):
         self.hubness_knn = int(getattr(cfg, "hubness_knn", 3))
         self.reject_threshold_pct = float(getattr(cfg, "reject_threshold_pct", 0.1))  # 0=disabled; a query is applied only if its nearest key beats this percentile of key-key distances
         self.reject_warmup = str(getattr(cfg, "reject_warmup", "stat")).lower()  # "flat" | "stat" | "none", see _compute_reject_threshold
+        self.reject_mode = str(getattr(cfg, "reject_mode", "fixed")).lower()  # "fixed" | "auto"
+        if self.reject_mode not in ("fixed", "auto"):
+            raise ValueError(f"reject_mode must be fixed or auto, got {self.reject_mode!r}")
+        # 0 = tune the auto gate once when the batch ends. N = tune every N new edits.
+        self.tune_reject_every = int(getattr(cfg, "tune_reject_every", 25))
+        self._reject_fit_edits = 0
         # --- legacy params (not use) ---
         self.auto_k, self.auto_k_edit_after = getattr(cfg, "auto_k", False), int(getattr(cfg, "auto_k_edit_after", 50))                 # True = Grubbs adaptive, False = fixed
         self.cap_edits = int(getattr(cfg, "cap_edits", 0))                  # 0 = disabled, >0 = top edits for level-1 filtering
@@ -255,8 +261,9 @@ class ReasonEdit(nn.Module):
         emb = self._pool_act(self._act, batch_size)
         self._act = None
         
-        # For dual_sbert, concat with SBERT embedding
-        if self.mode == "dual_sbert":
+        # For dual_sbert, concat with SBERT embedding.
+        # lang_scaler=0 is image-only: do not load or run the text encoder.
+        if self.mode == "dual_sbert" and not self._image_only():
             lang_emb = self._encode_sbert(texts) * self.lang_scaler
             emb = torch.cat([emb, lang_emb], dim=-1)
         
@@ -272,7 +279,10 @@ class ReasonEdit(nn.Module):
         """
         override = getattr(cfg, "lang_scaler", None)
         if override is not None:
-            return float(override)
+            value = float(override)
+            if value == 0.0:
+                print("[ReasonEdit] lang_scaler=0: image-only keys, text encoder skipped", flush=True)
+            return value
         if self.mode != "standalone_dual":
             raw = getattr(getattr(config, "model", config), "lang_scaler_sbert", 30.0)
             if raw is None:
@@ -310,19 +320,25 @@ class ReasonEdit(nn.Module):
             self._text_encoder = get_text_encoder(self._text_encoder_name, device=self.device)
         return self._text_encoder
 
+    def _image_only(self) -> bool:
+        """True when the text half of the key is turned off."""
+        return float(self.lang_scaler) == 0.0
+
     @torch.no_grad()
     def _encode_standalone(self, images: List, texts: List[str]) -> torch.Tensor:
-        """Encode using the standalone image encoder and text encoder.
+        """Encode with the standalone image encoder.
 
-        No VLM forward pass or hooks involved.
-
-        Returns: [B, img_dim + text_dim] float32 tensor.
+        ``lang_scaler=0`` returns ``[B, img_dim]`` and does not load the text
+        encoder. Any other scaler returns ``[B, img_dim + text_dim]``.
+        No VLM forward pass or hooks are involved.
         """
         images = [images] if not isinstance(images, list) else images
         images = [load_rgb(im) for im in images]
-        img_emb = self._get_image_encoder().encode(images)
-        lang_emb = self._get_text_encoder().encode(texts) * self.lang_scaler
-        return torch.cat([img_emb.to(self.device), lang_emb.to(self.device)], dim=-1)
+        img_emb = self._get_image_encoder().encode(images).to(self.device)
+        if self._image_only():
+            return img_emb
+        lang_emb = self._get_text_encoder().encode(texts).to(self.device) * self.lang_scaler
+        return torch.cat([img_emb, lang_emb], dim=-1)
 
     def _encode(self, images: List, texts: List[str]) -> torch.Tensor:
         """Unified encoding dispatcher — routes to the right encoder for
@@ -631,7 +647,10 @@ class ReasonEdit(nn.Module):
             self._update_edit_centroids()
         self.key_sigmas = None  # invalidate, recompute lazily on first retrieval
         self.centroid_sigmas = None
-        self.key_dist_threshold = None
+        # Auto keeps the last probe fit until the next scheduled refit.
+        # Clearing it here would drop that fit on the edits in between.
+        if self.reject_mode != "auto":
+            self.key_dist_threshold = None
         
         if torch.cuda.is_available():
             torch.cuda.empty_cache()
@@ -689,6 +708,96 @@ class ReasonEdit(nn.Module):
             self._compute_key_sigmas()
         if self.key_dist_threshold is None:
             self._compute_reject_threshold()
+
+    def _maybe_refit_reject(self, *, force: bool = False) -> None:
+        """Refit the auto gate as edits arrive.
+
+        ``tune_reject_every`` of 25 refits at edits 25, 50, 75, and so on, and
+        the last estimate stays in place until the next block of 25. ``0``
+        waits for the end of the batch. A book that never reaches the interval
+        gets one fit then, so retrieval does not fall back to the fixed gate.
+        """
+        if self.reject_mode != "auto":
+            return
+        pending = self._edit_count - self._reject_fit_edits
+        if pending <= 0:
+            return
+        every = self.tune_reject_every
+        if every > 0 and pending < every and not force:
+            return
+        if every <= 0 and not force:
+            return
+        self._calibrate_reject()
+
+    @torch.no_grad()
+    def _calibrate_reject(self, n_sample: int = 100, n_perturb: int = 5, max_drop: int = 5):
+        """Pick a percentile from image probes, then freeze the leave-one-out gate.
+
+        This is the SoftEdit cutoff: perturb sampled keys, keep the tightest
+        percentile whose hits fall by at most ``max_drop`` versus percentile 99.
+        The question text is not rephrased. In this dataset every edit asks the
+        same question, and a second language model would sit next to the VLM.
+        The threshold is the percentile of leave-one-out nearest-key distances,
+        which is the population the sweep just scored.
+        """
+        import random
+
+        n = 0 if self.key_embs is None else len(self.key_embs)
+        if n < 2:
+            print("[Reject auto] codebook too small; keeping the fixed gate", flush=True)
+            self._compute_reject_threshold()
+            self._reject_fit_edits = self._edit_count
+            return
+        rng = np.random.RandomState(0)
+        chosen_idx = rng.choice(n, size=min(n_sample, n), replace=False)
+        probes, parents = [], []
+        for i, parent in enumerate(chosen_idx):
+            entry = self.codebook[int(parent)]
+            image = entry.get("image")
+            question = entry.get("key_text") or ""
+            if not image:
+                continue
+            for k in range(n_perturb):
+                seed = 1000 * i + k
+                random.seed(seed)
+                torch.manual_seed(seed)
+                aug = self.augmenter.image(image, use_mosaic=False)
+                emb = self._encode([aug], [question])
+                if self.distance == "cosine":
+                    emb = F.normalize(emb, dim=-1)
+                probes.append(emb.cpu().squeeze(0))
+                parents.append(int(parent))
+        if not probes:
+            print("[Reject auto] no probes; keeping the fixed gate", flush=True)
+            self._compute_reject_threshold()
+            self._reject_fit_edits = self._edit_count
+            return
+        query = torch.stack(probes).float()
+        keys = self.key_embs.float()
+        nearest_d, nearest_i = torch.cdist(query, keys).min(dim=1)
+        correct = nearest_i.numpy() == np.asarray(parents)
+        pair = torch.cdist(keys, keys)
+        pair.fill_diagonal_(float("inf"))
+        loo = pair.min(dim=1).values.numpy()
+        pcts = [99] + list(range(95, 9, -5))
+        base_hits = None
+        chosen = pcts[0]
+        for pct in pcts:
+            tau = float(np.percentile(loo, pct))
+            hits = int((correct & (nearest_d.numpy() <= tau)).sum())
+            if base_hits is None:
+                base_hits = hits
+            if hits >= base_hits - max_drop:
+                chosen = pct
+        self.reject_threshold_pct = float(chosen)
+        self.key_dist_threshold = float(np.percentile(loo, chosen))
+        self._reject_fit_edits = self._edit_count
+        print(
+            f"[Reject auto] edits={self._edit_count} probes={len(probes)} "
+            f"hits@99={base_hits} -> pct={chosen} "
+            f"threshold={self.key_dist_threshold:.4f}",
+            flush=True,
+        )
 
     def _compute_reject_threshold(self, max_sample: int = 2000):
         """Compute rejection threshold as percentile of pairwise key distances (hubness-scaled if enabled)."""
@@ -1007,7 +1116,13 @@ class ReasonEdit(nn.Module):
         if edit_ds is None:
             return self.model
         
-        print(f"[ReasonEdit] mode={self.mode}, key_type={self.key_type}, pair_rationale_w={self.pair_rationale_w}, merge={self.merge_keys}, hubness={self.hubness_keys}, cap_keys={self.cap_keys}")
+        print(
+            f"[ReasonEdit] mode={self.mode}, key_type={self.key_type}, "
+            f"pair_rationale_w={self.pair_rationale_w}, merge={self.merge_keys}, "
+            f"hubness={self.hubness_keys}, cap_keys={self.cap_keys}, "
+            f"lang_scaler={self.lang_scaler:g}, image_only={self._image_only()}, "
+            f"reject_mode={self.reject_mode}, tune_reject_every={self.tune_reject_every}"
+        )
         n_before = len(self.codebook)
         
         # Filter valid examples
@@ -1039,11 +1154,16 @@ class ReasonEdit(nn.Module):
                           ex.get("answer") or ex.get("target") or (ex.get("gold") or {}).get("label") or "", sents,
                           uid=uid, case_id=ex.get("case_id"), image_path=image_path)
             self._added_uids.add(uid)
+            self._maybe_refit_reject()
         
         n_after = len(self.codebook)
         mem_mb = self.key_embs.numel() * 2 / 1024 / 1024 if self.key_embs is not None else 0
         merge_info = f"merge={self.merge_keys}" if self.merge_keys else "no_merge"
         print(f"[ReasonEdit] +{len(valid_exs)} edits (mode={self.mode}, key_type={self.key_type}, {merge_info}), {n_before}->{n_after} keys, {mem_mb:.1f} MB", flush=True)
+        # every=0 is the one-shot gate. A book that never reached the interval
+        # still gets one fit, so retrieval does not fall back to the fixed gate.
+        if self.tune_reject_every <= 0 or self._reject_fit_edits == 0:
+            self._maybe_refit_reject(force=True)
         
         # NOTE: apply_to_dataset is called externally in edit_utils.py before evaluation
         # to avoid O(N²) hubness recomputation after each edit batch

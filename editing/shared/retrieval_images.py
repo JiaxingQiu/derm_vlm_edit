@@ -22,10 +22,10 @@ def results_tag(embed_mode, reject_threshold, retrieval_image="combined",
                 scaler_dataset=DEFAULT_SCALER_DATASET) -> str:
     """Folder name for one run.
 
-    ``dinov2`` on ``coco`` keeps ``standalone_dual_10`` and
+    ``dinov2`` on ``coco`` at y16 keeps ``standalone_dual_10`` and
     ``standalone_dual_10_photo``. Another encoder adds its short name.
-    Another scaler dataset adds its name after that:
-    ``standalone_dual_10_photo_panderm_derm``.
+    Another scaler dataset adds its name after that. ``y_mid`` adds ``ymid``:
+    ``standalone_dual_10_photo_panderm_derm_ymid``.
     """
     base = f"{embed_mode}_{float(reject_threshold):g}"
     mode = _mode(retrieval_image)
@@ -37,7 +37,20 @@ def results_tag(embed_mode, reject_threshold, retrieval_image="combined",
     dataset = _token(scaler_dataset, DEFAULT_SCALER_DATASET, "scaler dataset")
     if dataset != DEFAULT_SCALER_DATASET:
         base = f"{base}_{dataset}"
+    suffix = _grain_suffix()
+    if suffix:
+        base = f"{base}_{suffix}"
     return base
+
+
+def _grain_suffix() -> str:
+    """``y16`` keeps the current folder names. ``y_mid`` adds ``ymid``."""
+    grain = (getattr(C, "NORM_ANSWER", "y16") or "y16").strip()
+    if grain == "y16":
+        return ""
+    if grain == "y_mid":
+        return "ymid"
+    return grain
 
 
 def key_path(case_id: str, mode: str) -> Path:

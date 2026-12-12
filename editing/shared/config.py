@@ -107,10 +107,10 @@ REQUIRE_MARKED_COMPLETE = True
 #   "final"       -> all non-empty `edited` lines (human obs + kept model text)
 RATIONALE_MODE = "edited_only"
 # How to decide membership + correctness.
-#   "y16"   -> edit set = y16(model) ≠ y16(human); score by y16 equality
 #   "y_mid" -> edit set = y_mid(model) ≠ y_mid(human); score by the 5-class collapse
+#   "y16"   -> edit set = y16(model) ≠ y16(human); score by y16 equality
 #   "human" -> edit set = normalized strings differ; score by exact canonical text
-NORM_ANSWER = "y16"
+NORM_ANSWER = "y_mid"
 CAP_BEFORE_SUCCESSES = None  # int = cap reported Before; None = use live n_correct_pre
 
 

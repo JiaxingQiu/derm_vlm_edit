@@ -49,12 +49,19 @@ _AI_LABELS_DIR = REPO / "edit_encoder" / "unlearn" / "label_spurious" / "ai_labe
 
 _EXCLUDE_MODELS = ("opus48",)
 
+# Old pixel-based columns superseded by VLM labels (e.g. ``hair`` →
+# ``hair_dense_gpt54``).  Kept in the CSV for backwards compatibility but
+# hidden from the viz color dropdown.
+_EXCLUDE_COLUMNS = {"hair"}
+
 
 def _label_columns(table: pd.DataFrame) -> list[str]:
     """Discrete label columns (binary or 3-class). Continuous scores stay out."""
     keep = []
     for column in table.columns:
         if column == "case_id" or column.endswith(("_score", "_density")):
+            continue
+        if column in _EXCLUDE_COLUMNS:
             continue
         values = set(pd.to_numeric(table[column], errors="coerce").dropna().unique())
         if values and values <= {-1.0, 0.0, 1.0, 2.0}:

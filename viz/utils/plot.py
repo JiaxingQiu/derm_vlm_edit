@@ -32,7 +32,6 @@ _BASE_COLUMNS = {
     "x_skintype": "skin type",
     "demo_fitzpatrick_skintype": "Fitzpatrick",
     "x_location": "body site",
-    "patient_id": "patient",
 }
 
 

@@ -103,7 +103,14 @@ def _meta():
         "columns": COLUMNS,
         "train_labels": {"y16": "y16", "y_mid": "y_mid", "y3": "y3"},
         "ready": catalog["ready"],
+        "image_editors": _image_editors(),
     }
+
+
+def _image_editors() -> list[str]:
+    from edit_image import available
+
+    return list(available())
 
 
 class _LogTee:
@@ -644,6 +651,69 @@ def _get_encoder(name: str):
     return model
 
 
+_SPURIOUS_ORDER = (
+    "black_background",
+    "temperature",
+    "dscope_border",
+    "hair",
+    "purple_ink",
+    "ruler",
+)
+
+
+def apply_spurious(body: dict):
+    """Draw selected artifacts on the original image and return a JPEG.
+
+    The original file is the source every time, so applying again replaces
+    the previous artifacts instead of stacking them.
+    """
+    df = _view.get("df")
+    if df is None:
+        return None, "Run a view first."
+    try:
+        index = int(body.get("index", -1))
+        seed = int(body.get("seed", 0))
+    except (TypeError, ValueError):
+        return None, "bad index or seed"
+    if index < 0 or index >= len(df):
+        return None, "bad index"
+    artifacts = body.get("artifacts") or {}
+    if not isinstance(artifacts, dict):
+        return None, "bad artifacts"
+    from edit_image import Editor
+
+    image = load_rgb(str(df.iloc[index]["path"]))
+    try:
+        editor = Editor(str(body.get("editor") or "manual"), seed=seed)
+    except ValueError as exc:
+        image.close()
+        return None, str(exc)
+    try:
+        for name in _SPURIOUS_ORDER:
+            spec = artifacts.get(name)
+            if not spec:
+                continue
+            if name == "hair":
+                density = spec.get("density") if isinstance(spec, dict) else str(spec)
+                if str(density).strip().lower() in ("", "none", "off"):
+                    continue
+                image = editor.apply(image, "hair", density=str(density), seed=seed)
+            elif name == "temperature":
+                delta = spec.get("delta") if isinstance(spec, dict) else spec
+                if abs(float(delta)) < 1e-6:
+                    continue
+                image = editor.apply(image, "temperature", delta=float(delta), seed=seed)
+            else:
+                image = editor.apply(image, name, seed=seed)
+    except ValueError as exc:
+        image.close()
+        return None, str(exc)
+    buffer = io.BytesIO()
+    image.save(buffer, format="JPEG", quality=90)
+    image.close()
+    return buffer.getvalue(), None
+
+
 def reembed(jpeg_bytes: bytes) -> dict:
     """Encode an edited image and find its position among the existing points."""
     encoded = _view.get("encoded")
@@ -785,6 +855,19 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         url = urlparse(self.path).path
+        if url == "/api/apply_spurious":
+            length = int(self.headers.get("Content-Length", "0"))
+            try:
+                body = json.loads(self.rfile.read(length) or b"{}")
+            except json.JSONDecodeError:
+                self._json({"error": "could not read the request"})
+                return
+            jpeg, err = apply_spurious(body)
+            if err:
+                self._json({"error": err})
+                return
+            self._bytes(jpeg, "image/jpeg")
+            return
         if url == "/api/reembed":
             length = int(self.headers.get("Content-Length", "0"))
             jpeg_bytes = self.rfile.read(length)

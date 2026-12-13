@@ -23,7 +23,7 @@
     #metrics thead th { border-bottom: 1px solid #ccc; color: #444; font-weight: 600; }
 
     /* Two-column: plot 2/3, editor 1/3 */
-    #main { display: flex; gap: 0; position: relative; }
+    #main { display: flex; align-items: stretch; gap: 0; position: relative; }
     #left { flex: 2; min-width: 0; }
     #stage { position: relative; }
     #plot { width: 100%; }
@@ -37,7 +37,7 @@
     #panel figcaption { font-size: 11px; line-height: 1.3; margin-top: 4px; }
 
     /* Editor panel — 1/3 width, single column: image on top, controls, then re-embed results */
-    #editor { flex: 1; border-left: 1px solid #ddd; padding: 12px; display: flex; flex-direction: column; gap: 10px; overflow-y: auto; max-height: calc(100vh - 60px); }
+    #editor { flex: 1; align-self: stretch; border-left: 1px solid #ddd; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
     #editor.empty #ed-body { display: none; }
     #editor.empty #ed-placeholder { display: block; }
     #editor:not(.empty) #ed-placeholder { display: none; }
@@ -52,14 +52,11 @@
     #dx-table td:first-child { text-align: left; color: #222; }
     #editor h3 { margin: 0; font-size: 14px; }
     #editor .info { font-size: 12px; color: #555; line-height: 1.4; }
-    .canvas-wrap { position: relative; width: 180px; background: #111; border-radius: 6px; overflow: hidden; }
+    .canvas-wrap { position: relative; width: 180px; background: #111; border-radius: 6px; overflow: hidden; margin-bottom: 8px; }
     .canvas-wrap canvas { display: block; width: 180px; }
     #crop-box { position: absolute; border: 2px dashed #fff; pointer-events: none; box-shadow: 0 0 0 9999px rgba(0,0,0,0.35); }
-    .slider-row { display: flex; align-items: center; gap: 8px; font-size: 12px; }
-    .slider-row span.lbl { width: 80px; flex-shrink: 0; }
-    .slider-row input[type=range] { flex: 1; }
-    .slider-row .val { width: 32px; text-align: right; color: #666; flex-shrink: 0; }
-    .btn-row { display: flex; gap: 6px; flex-wrap: wrap; }
+    .btn-row { display: flex; gap: 8px; align-items: center; }
+    .btn-row .tag { width: 112px; flex-shrink: 0; }
     .btn-row button { font-size: 12px; padding: 4px 10px; }
     .btn-green { background: #1a7f37; color: #fff; border: none; border-radius: 4px; padding: 6px 14px !important; font-size: 13px !important; }
     #re-status { font-size: 12px; color: #444; min-height: 16px; }
@@ -68,6 +65,18 @@
     #re-cards figure { margin: 0; width: 80px; flex: 0 0 80px; }
     #re-cards img { width: 80px; height: 80px; object-fit: cover; border-radius: 4px; background: #eee; }
     #re-cards figcaption { font-size: 10px; line-height: 1.3; margin-top: 2px; }
+    #ed-tools { display: flex; gap: 6px; align-items: center; }
+    #ed-tools select, #ed-tools input { font: 12px sans-serif; padding: 3px 4px; }
+    #ed-tools input { width: 48px; }
+    #ed-tools .tag, .btn-row .tag { font-size: 12px; color: #444; }
+    #ed-tools button { font-size: 12px; padding: 4px 10px; }
+    #spurious { display: flex; flex-direction: column; gap: 8px; }
+    .sp-row { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+    .sp-row span.lbl { width: 112px; flex-shrink: 0; }
+    .sp-row select, .sp-row input[type=number] { font: 12px sans-serif; padding: 2px 4px; }
+    .sp-row input[type=range] { flex: 1; }
+    .sp-row .val { width: 32px; text-align: right; color: #666; }
+    #sp-status { font-size: 12px; color: #444; min-height: 16px; }
   </style>
 </head>
 <body>
@@ -102,30 +111,41 @@
       <h3>✏️ Edit &amp; Re-embed</h3>
       <p id="ed-placeholder">Click a dot on the plot to load it here.</p>
       <div id="ed-body">
-        <div class="info" id="ed-info"></div>
+        <div id="ed-tools">
+          <span class="tag">Editor:</span>
+          <select id="sp-editor"><option value="manual">manual</option></select>
+          <span class="tag">Seed:</span>
+          <input type="number" id="sp-seed" value="0" min="0" step="1">
+          <button type="button" id="ed-reset">Reset</button>
+        </div>
         <div class="canvas-wrap" id="canvas-wrap">
           <canvas id="ed-canvas" width="512" height="512"></canvas>
           <div id="crop-box" style="display:none"></div>
         </div>
-        <div class="slider-row">
-          <span class="lbl">Temperature</span>
-          <input type="range" id="sl-temp" min="-100" max="100" value="0" step="1">
-          <span class="val" id="v-temp">0</span>
-        </div>
-        <div class="slider-row">
-          <span class="lbl">Brightness</span>
-          <input type="range" id="sl-bright" min="-100" max="100" value="0" step="1">
-          <span class="val" id="v-bright">0</span>
-        </div>
-        <div class="slider-row">
-          <span class="lbl">Blur</span>
-          <input type="range" id="sl-blur" min="0" max="20" value="0" step="1">
-          <span class="val" id="v-blur">0</span>
-        </div>
         <div class="btn-row">
-          <button id="crop-btn">Crop ✂</button>
-          <button id="crop-reset">Reset crop</button>
-          <button id="ed-reset">Reset all</button>
+          <span class="tag">Crop:</span>
+          <button type="button" id="crop-btn">Crop</button>
+          <button type="button" id="crop-reset">Reset</button>
+        </div>
+        <div id="spurious">
+          <div class="sp-row"><span class="lbl">Black background:</span><input type="checkbox" id="sp-black"></div>
+          <div class="sp-row">
+            <span class="lbl">Temperature:</span>
+            <input type="range" id="sp-temp" min="-50" max="50" value="0" step="5">
+            <span class="val" id="v-temp">0.0</span>
+          </div>
+          <div class="sp-row"><span class="lbl">Dscope border:</span><input type="checkbox" id="sp-border"></div>
+          <div class="sp-row">
+            <span class="lbl">Hair:</span>
+            <select id="sp-hair">
+              <option value="none">none</option>
+              <option value="peripheral">peripheral</option>
+              <option value="overlay">overlay</option>
+            </select>
+          </div>
+          <div class="sp-row"><span class="lbl">Purple ink:</span><input type="checkbox" id="sp-ink"></div>
+          <div class="sp-row"><span class="lbl">Ruler:</span><input type="checkbox" id="sp-ruler"></div>
+          <div id="sp-status"></div>
         </div>
         <button class="btn-green" id="ed-reembed">Re-embed ▶</button>
         <div id="re-status"></div>
@@ -152,7 +172,9 @@
     const edCanvas = document.getElementById("ed-canvas");
     const edCtx = edCanvas.getContext("2d");
     let edImg = null;
+    let edUrl = null;
     let edIndex = -1;
+    let applyGen = 0;
     let cropMode = false;
     let cropRect = null;
     let dragging = false, dragStart = null;
@@ -356,26 +378,82 @@
       edIndex = i;
       const ed = document.getElementById("editor");
       ed.classList.remove("empty");
-      document.getElementById("ed-info").innerHTML =
-        `<b>Point ${i}</b> — edit non-pathological features, then Re-embed to see how the position shifts.`;
-      resetSliders();
+      resetSpurious();
+      clearCrop();
       clearReembed();
-      cropMode = false; cropRect = null;
-      edCanvas.style.cursor = "default";
-      document.getElementById("crop-box").style.display = "none";
-      document.getElementById("crop-btn").textContent = "Crop ✂";
+      setBaseImage("/api/fullimg?i=" + i);
+    }
+    function setBaseImage(src) {
+      if (edUrl) { URL.revokeObjectURL(edUrl); edUrl = null; }
       edImg = new window.Image();
-      edImg.crossOrigin = "anonymous";
       edImg.onload = () => {
         edCanvas.width = edImg.naturalWidth;
         edCanvas.height = edImg.naturalHeight;
         drawEditor();
       };
-      edImg.src = "/api/fullimg?i=" + i;
+      if (src instanceof Blob) {
+        edUrl = URL.createObjectURL(src);
+        edImg.src = edUrl;
+      } else {
+        edImg.src = src;
+      }
     }
-    function resetSliders() {
-      ["sl-temp", "sl-bright", "sl-blur"].forEach(id => { document.getElementById(id).value = 0; });
-      ["v-temp", "v-bright", "v-blur"].forEach(id => { document.getElementById(id).textContent = "0"; });
+    function tempDelta() {
+      const raw = parseInt(document.getElementById("sp-temp").value, 10);
+      return (Number.isFinite(raw) ? raw : 0) / 100;
+    }
+    function resetSpurious() {
+      document.getElementById("sp-black").checked = false;
+      document.getElementById("sp-temp").value = "0";
+      document.getElementById("v-temp").textContent = "0.0";
+      document.getElementById("sp-border").checked = false;
+      document.getElementById("sp-hair").value = "none";
+      document.getElementById("sp-ink").checked = false;
+      document.getElementById("sp-ruler").checked = false;
+      document.getElementById("sp-seed").value = "0";
+      document.getElementById("sp-status").textContent = "";
+    }
+    function spuriousBody() {
+      const artifacts = {};
+      if (document.getElementById("sp-black").checked) artifacts.black_background = true;
+      const delta = tempDelta();
+      if (delta !== 0) artifacts.temperature = { delta };
+      if (document.getElementById("sp-border").checked) artifacts.dscope_border = true;
+      const hair = document.getElementById("sp-hair").value;
+      if (hair !== "none") artifacts.hair = { density: hair };
+      if (document.getElementById("sp-ink").checked) artifacts.purple_ink = true;
+      if (document.getElementById("sp-ruler").checked) artifacts.ruler = true;
+      const seed = parseInt(document.getElementById("sp-seed").value, 10);
+      return {
+        index: edIndex,
+        editor: document.getElementById("sp-editor").value,
+        seed: Number.isFinite(seed) ? seed : 0,
+        artifacts,
+      };
+    }
+    async function applySpurious() {
+      if (edIndex < 0) return;
+      const gen = ++applyGen;
+      document.getElementById("sp-status").textContent = "Drawing…";
+      try {
+        const response = await fetch("/api/apply_spurious", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(spuriousBody()),
+        });
+        if (gen !== applyGen) return;
+        const type = response.headers.get("Content-Type") || "";
+        if (type.includes("json")) {
+          const data = await response.json();
+          document.getElementById("sp-status").textContent = data.error || "Could not draw.";
+          return;
+        }
+        setBaseImage(await response.blob());
+        document.getElementById("sp-status").textContent = "";
+      } catch (e) {
+        if (gen !== applyGen) return;
+        document.getElementById("sp-status").textContent = "Error: " + e.message;
+      }
     }
     function clearReembed() {
       document.getElementById("re-status").textContent = "";
@@ -387,69 +465,45 @@
     function drawEditor() {
       if (!edImg) return;
       const w = edImg.naturalWidth, h = edImg.naturalHeight;
-      edCanvas.width = w; edCanvas.height = h;
-      const temp = parseInt(document.getElementById("sl-temp").value);
-      const bright = parseInt(document.getElementById("sl-bright").value);
-      const blur = parseInt(document.getElementById("sl-blur").value);
-
-      const tmpC = document.createElement("canvas");
-      tmpC.width = w; tmpC.height = h;
-      const tmpCtx = tmpC.getContext("2d");
-      if (blur > 0) tmpCtx.filter = `blur(${blur}px)`;
-      tmpCtx.drawImage(edImg, 0, 0);
-      tmpCtx.filter = "none";
-
-      const imgData = tmpCtx.getImageData(0, 0, w, h);
-      const d = imgData.data;
-      for (let p = 0; p < d.length; p += 4) {
-        let r = d[p], g = d[p+1], b = d[p+2];
-        const tShift = temp * 0.6;
-        r = Math.max(0, Math.min(255, r + tShift));
-        b = Math.max(0, Math.min(255, b - tShift));
-        const bShift = bright * 1.2;
-        r = Math.max(0, Math.min(255, r + bShift));
-        g = Math.max(0, Math.min(255, g + bShift));
-        b = Math.max(0, Math.min(255, b + bShift));
-        d[p] = r; d[p+1] = g; d[p+2] = b;
-      }
-      edCtx.putImageData(imgData, 0, 0);
-
-      if (cropRect) {
-        const wrap = document.getElementById("canvas-wrap");
-        const box = document.getElementById("crop-box");
-        const sx = wrap.clientWidth / w;
-        const sy = wrap.clientHeight / h;
-        box.style.display = "block";
-        box.style.left = (cropRect.x * sx) + "px";
-        box.style.top = (cropRect.y * sy) + "px";
-        box.style.width = (cropRect.w * sx) + "px";
-        box.style.height = (cropRect.h * sy) + "px";
-      } else {
-        document.getElementById("crop-box").style.display = "none";
-      }
+      edCanvas.width = w;
+      edCanvas.height = h;
+      edCtx.drawImage(edImg, 0, 0);
+      const box = document.getElementById("crop-box");
+      if (!cropRect) { box.style.display = "none"; return; }
+      const wrap = document.getElementById("canvas-wrap");
+      const sx = wrap.clientWidth / w;
+      const sy = wrap.clientHeight / h;
+      box.style.display = "block";
+      box.style.left = (cropRect.x * sx) + "px";
+      box.style.top = (cropRect.y * sy) + "px";
+      box.style.width = (cropRect.w * sx) + "px";
+      box.style.height = (cropRect.h * sy) + "px";
+    }
+    function clearCrop() {
+      cropRect = null;
+      cropMode = false;
+      dragging = false;
+      edCanvas.style.cursor = "default";
+      document.getElementById("crop-btn").textContent = "Crop";
+      document.getElementById("crop-box").style.display = "none";
     }
 
-    // Slider events
-    ["sl-temp", "sl-bright", "sl-blur"].forEach(id => {
-      const el = document.getElementById(id);
-      const valId = "v-" + id.split("-")[1];
-      el.addEventListener("input", () => {
-        document.getElementById(valId).textContent = el.value;
-        drawEditor();
-      });
+    ["sp-black", "sp-border", "sp-hair", "sp-ink", "sp-ruler"].forEach(id => {
+      document.getElementById(id).addEventListener("change", applySpurious);
     });
-
-    // Crop
+    document.getElementById("sp-temp").addEventListener("input", () => {
+      document.getElementById("v-temp").textContent = tempDelta().toFixed(1);
+    });
+    document.getElementById("sp-temp").addEventListener("change", applySpurious);
+    document.getElementById("sp-seed").addEventListener("change", applySpurious);
+    document.getElementById("sp-editor").addEventListener("change", applySpurious);
     document.getElementById("crop-btn").addEventListener("click", () => {
       cropMode = !cropMode;
       edCanvas.style.cursor = cropMode ? "crosshair" : "default";
-      document.getElementById("crop-btn").textContent = cropMode ? "Drawing…" : "Crop ✂";
+      document.getElementById("crop-btn").textContent = cropMode ? "Drawing…" : "Crop";
     });
     document.getElementById("crop-reset").addEventListener("click", () => {
-      cropRect = null; cropMode = false;
-      edCanvas.style.cursor = "default";
-      document.getElementById("crop-btn").textContent = "Crop ✂";
-      document.getElementById("crop-box").style.display = "none";
+      clearCrop();
       drawEditor();
     });
     edCanvas.addEventListener("mousedown", (e) => {
@@ -481,19 +535,17 @@
       if (cropRect && cropRect.w < 10 && cropRect.h < 10) cropRect = null;
       cropMode = false;
       edCanvas.style.cursor = "default";
-      document.getElementById("crop-btn").textContent = "Crop ✂";
+      document.getElementById("crop-btn").textContent = "Crop";
       drawEditor();
     });
-
-    // Reset all
     document.getElementById("ed-reset").addEventListener("click", () => {
-      resetSliders(); cropRect = null; cropMode = false;
-      edCanvas.style.cursor = "default";
-      document.getElementById("crop-btn").textContent = "Crop ✂";
-      clearReembed(); clearReembedMarker();
-      drawEditor();
+      applyGen += 1;
+      resetSpurious();
+      clearCrop();
+      clearReembed();
+      clearReembedMarker();
+      if (edIndex >= 0) setBaseImage("/api/fullimg?i=" + edIndex);
     });
-
     function getEditedBlob() {
       return new Promise(resolve => {
         let outCanvas = edCanvas;
@@ -767,6 +819,7 @@
         document.getElementById("layout").value = "umap";
       });
       fill(document.getElementById("color"), Object.entries(meta.columns), "y16");
+      fill(document.getElementById("sp-editor"), (meta.image_editors || ["manual"]).map(n => [n, n]), "manual");
       say(meta.ready.length + " cached combos. " + meta.pretrained.length + " pretrained encoders, " + meta.image_edits.length + " image edits, " + meta.modes.length + " modes.");
     }).catch(err => say("Failed to load metadata: " + err, true));
   </script>

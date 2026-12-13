@@ -1,0 +1,260 @@
+"""Hand-drawn spurious artifacts on a dermoscopy image.
+
+Each artifact is added. Nothing is removed. The same image and seed draw the
+same edit. Body position is not here: it is anatomy, not an imaging artifact.
+
+    black_background          square black padding outside the circular field
+    temperature   delta=      warm (positive) or cool (negative), about ±0.5
+    dscope_border             dark rim just inside the circular field
+    hair          density=    none | peripheral | overlay
+    purple_ink                surgical-pen scribbles
+    ruler                     white ruler with ticks across the field edge
+"""
+
+from __future__ import annotations
+
+import numpy as np
+from PIL import Image, ImageDraw, ImageFont
+
+ARTIFACTS = (
+    "black_background",
+    "temperature",
+    "dscope_border",
+    "hair",
+    "purple_ink",
+    "ruler",
+)
+
+_HAIR = {"none": 0, "peripheral": 12, "overlay": 70}
+
+
+def apply(image, artifact: str, seed: int = 0, **params) -> Image.Image:
+    """Add one artifact. ``image`` is a path or a PIL image. Size is unchanged."""
+    key = (artifact or "").strip().lower().replace("-", "_").replace(" ", "_")
+    fn = _FNS.get(key)
+    if fn is None:
+        known = ", ".join(ARTIFACTS)
+        raise ValueError(f"Unknown artifact {artifact!r}. Available: {known}")
+    return fn(_rgb(image), seed=int(seed), **params)
+
+
+def _rgb(image) -> Image.Image:
+    if isinstance(image, Image.Image):
+        return image if image.mode == "RGB" else image.convert("RGB")
+    with Image.open(image) as opened:
+        return opened.convert("RGB")
+
+
+def _black_background(image: Image.Image, seed: int = 0) -> Image.Image:
+    """Near-black pixels outside the inscribed circular field."""
+    del seed
+    pixels = np.asarray(image, dtype=np.uint8).copy()
+    height, width = pixels.shape[:2]
+    outside = _outside_circle(height, width, 0.46)
+    pixels[outside] = 0
+    return Image.fromarray(pixels, mode="RGB")
+
+
+def _temperature(image: Image.Image, seed: int = 0, delta: float = 0.0) -> Image.Image:
+    """``delta > 0`` warms the image (more red, less blue)."""
+    del seed
+    pixels = np.asarray(image, dtype=np.float32).copy()
+    pixels[..., 0] *= 1.0 + float(delta)
+    pixels[..., 2] *= 1.0 - float(delta)
+    np.clip(pixels, 0, 255, out=pixels)
+    return Image.fromarray(pixels.astype(np.uint8), mode="RGB")
+
+
+def _dscope_border(image: Image.Image, seed: int = 0) -> Image.Image:
+    """A hard dark ring just inside the circular field, like the device housing."""
+    pixels = np.asarray(image, dtype=np.int16).copy()
+    height, width = pixels.shape[:2]
+    short = min(height, width)
+    outer = 0.44 * short + (int(seed) % 3)
+    thickness = max(3, int(0.04 * short))
+    dist = _dist(height, width)
+    ring = (dist <= outer) & (dist >= outer - thickness)
+    highlight = (dist < outer - thickness) & (dist >= outer - thickness - 1.5)
+    rng = np.random.default_rng(_seed(image, seed, 4))
+    noise = rng.integers(-8, 9, size=(height, width, 1))
+    dark = np.clip(np.array([26, 26, 30], dtype=np.int16) + noise, 0, 255)
+    edge = np.clip(np.array([78, 80, 86], dtype=np.int16) + noise, 0, 255)
+    pixels[ring] = dark[ring]
+    pixels[highlight] = edge[highlight]
+    return Image.fromarray(pixels.astype(np.uint8), mode="RGB")
+
+
+def _hair(image: Image.Image, seed: int = 0, density: str = "overlay") -> Image.Image:
+    """Dark strands. ``peripheral`` is a few; ``overlay`` covers the field."""
+    kind = (density or "none").strip().lower()
+    count = _HAIR.get(kind)
+    if count is None:
+        known = ", ".join(_HAIR)
+        raise ValueError(f"hair density must be one of {known}, got {density!r}")
+    if count == 0:
+        return image.copy()
+    width, height = image.size
+    rng = np.random.default_rng(_seed(image, seed, 1))
+    overlay = Image.new("RGBA", image.size, (0, 0, 0, 0))
+    draw = ImageDraw.Draw(overlay)
+    main = float(rng.uniform(0, np.pi))
+    for _ in range(count):
+        if rng.random() < 0.06:
+            angle = main + float(rng.uniform(-1.1, 1.1))
+        else:
+            angle = main + float(rng.normal(0, 0.16))
+        _strand(draw, rng, width, height, angle)
+    return _composite(image, overlay)
+
+
+def _purple_ink(image: Image.Image, seed: int = 0) -> Image.Image:
+    """Six purple scribble clusters on a ring around the center."""
+    variant = int(seed)
+    width, height = image.size
+    rng = np.random.default_rng(_seed(image, variant, 2))
+    overlay = Image.new("RGBA", image.size, (0, 0, 0, 0))
+    draw = ImageDraw.Draw(overlay)
+    radius = (0.28 if variant % 2 == 0 else 0.36) * min(width, height)
+    phase = variant * np.pi / 6
+    center_x, center_y = width / 2, height / 2
+    for step in range(6):
+        angle = phase + step * (2 * np.pi / 6)
+        _scribble(
+            draw,
+            rng,
+            center_x + radius * np.cos(angle),
+            center_y + radius * np.sin(angle),
+        )
+    return _composite(image, overlay)
+
+
+def _ruler(image: Image.Image, seed: int = 0) -> Image.Image:
+    """A white ruler with black ticks, laid across the edge of the field."""
+    width, height = image.size
+    rng = np.random.default_rng(_seed(image, seed, 5))
+    side = int(rng.integers(0, 4))
+    angle = float(rng.uniform(-6, 6))
+    short = min(width, height)
+    strip = max(16, int(short * 0.15))
+    length = int(short * 0.98)
+    ruler = _ruler_strip(length, strip)
+    if side in (1, 3):
+        ruler = ruler.rotate(90, expand=True, resample=Image.BICUBIC)
+    ruler = ruler.rotate(angle, expand=True, resample=Image.BICUBIC)
+    ruler_w, ruler_h = ruler.size
+    radius = 0.46 * short
+    center_x, center_y = width / 2, height / 2
+    if side == 0:
+        origin = (int(center_x - ruler_w / 2), int(center_y - radius - strip * 0.25))
+    elif side == 2:
+        origin = (int(center_x - ruler_w / 2), int(center_y + radius - strip * 0.75))
+    elif side == 1:
+        origin = (int(center_x + radius - strip * 0.75), int(center_y - ruler_h / 2))
+    else:
+        origin = (int(center_x - radius - strip * 0.25), int(center_y - ruler_h / 2))
+    overlay = Image.new("RGBA", image.size, (0, 0, 0, 0))
+    overlay.paste(ruler, origin, ruler)
+    return _composite(image, overlay)
+
+
+def _ruler_strip(length: int, strip: int) -> Image.Image:
+    ruler = Image.new("RGBA", (length, strip), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(ruler)
+    draw.rectangle([0, 0, length - 1, strip - 1], fill=(246, 244, 236, 235))
+    draw.line([(0, strip - 1), (length - 1, strip - 1)], fill=(15, 15, 15, 255), width=1)
+    font = _font(max(8, strip // 3))
+    step = max(4, length // 48)
+    for index, x in enumerate(range(step, length - 2, step)):
+        major = index % 5 == 0
+        tick = int(strip * (0.62 if major else 0.32))
+        draw.line([(x, strip - 1), (x, strip - 1 - tick)], fill=(12, 12, 12, 255), width=1)
+        if major:
+            draw.text((x + 2, 1), str(index // 5), fill=(12, 12, 12, 255), font=font)
+    return ruler
+
+
+def _font(size: int) -> ImageFont.ImageFont:
+    try:
+        return ImageFont.load_default(size=size)
+    except TypeError:
+        return ImageFont.load_default()
+
+
+def _strand(draw: ImageDraw.ImageDraw, rng: np.random.Generator, width: int, height: int, angle: float) -> None:
+    span = max(width, height)
+    length = rng.uniform(0.4, 1.05) * span
+    start = (rng.uniform(-0.1, 1.1) * width, rng.uniform(-0.1, 1.1) * height)
+    end = (start[0] + length * np.cos(angle), start[1] + length * np.sin(angle))
+    bend = rng.uniform(-0.06, 0.06) * length
+    mid = (
+        (start[0] + end[0]) / 2 + bend * np.sin(angle),
+        (start[1] + end[1]) / 2 - bend * np.cos(angle),
+    )
+    color = (
+        int(rng.integers(18, 48)),
+        int(rng.integers(12, 32)),
+        int(rng.integers(8, 22)),
+        int(rng.integers(170, 230)),
+    )
+    draw.line(_bezier(start, mid, end), fill=color, width=1)
+
+
+def _scribble(draw: ImageDraw.ImageDraw, rng: np.random.Generator, x: float, y: float) -> None:
+    ink = (
+        int(rng.integers(80, 120)),
+        int(rng.integers(25, 50)),
+        int(rng.integers(130, 175)),
+        int(rng.integers(180, 230)),
+    )
+    for _ in range(10):
+        arm = float(rng.uniform(6, 14))
+        angle = rng.uniform(0, np.pi)
+        jx, jy = rng.uniform(-3, 3), rng.uniform(-3, 3)
+        dx, dy = arm * np.cos(angle), arm * np.sin(angle)
+        draw.line(
+            [(x + jx - dx, y + jy - dy), (x + jx + dx, y + jy + dy)],
+            fill=ink,
+            width=1,
+        )
+
+
+def _bezier(start, mid, end, steps: int = 24) -> list[tuple[float, float]]:
+    points = []
+    for t in np.linspace(0, 1, steps):
+        x = (1 - t) ** 2 * start[0] + 2 * (1 - t) * t * mid[0] + t ** 2 * end[0]
+        y = (1 - t) ** 2 * start[1] + 2 * (1 - t) * t * mid[1] + t ** 2 * end[1]
+        points.append((float(x), float(y)))
+    return points
+
+
+def _composite(image: Image.Image, overlay: Image.Image) -> Image.Image:
+    base = image.convert("RGBA")
+    return Image.alpha_composite(base, overlay).convert("RGB")
+
+
+def _dist(height: int, width: int) -> np.ndarray:
+    yy, xx = np.ogrid[:height, :width]
+    cy, cx = (height - 1) / 2.0, (width - 1) / 2.0
+    return np.sqrt((yy - cy) ** 2 + (xx - cx) ** 2)
+
+
+def _outside_circle(height: int, width: int, radius_frac: float) -> np.ndarray:
+    yy, xx = np.ogrid[:height, :width]
+    cy, cx = (height - 1) / 2.0, (width - 1) / 2.0
+    radius = radius_frac * min(height, width)
+    return (yy - cy) ** 2 + (xx - cx) ** 2 > radius ** 2
+
+
+def _seed(image: Image.Image, variant: int, kind: int) -> int:
+    small = np.asarray(image.resize((8, 8)), dtype=np.uint64)
+    return int((small.sum() + int(variant) * 10007 + int(kind) * 100003) % (2**32))
+
+
+_FNS = {
+    "black_background": _black_background,
+    "temperature": _temperature,
+    "dscope_border": _dscope_border,
+    "hair": _hair,
+    "purple_ink": _purple_ink,
+    "ruler": _ruler,
+}

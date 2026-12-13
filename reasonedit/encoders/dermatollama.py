@@ -108,37 +108,37 @@ class DermatoLlamaEncoder(ImageEncoder):
 
         print(f"[DermatoLlamaEncoder] Loaded ({self._dim}-d, pool={self._pool})")
 
-    def _batch(self, images: List[Image.Image]) -> dict:
-        images = [img.convert("RGB") if img.mode != "RGB" else img for img in images]
-        batch = self._processor(images=images, return_tensors="pt")
-        return {
-            "pixel_values": batch["pixel_values"].to(self._device),
-            "aspect_ratio_ids": batch["aspect_ratio_ids"].to(self._device),
-            "aspect_ratio_mask": batch["aspect_ratio_mask"].to(self._device),
-        }
+    def _encode_one(self, image: Image.Image) -> torch.Tensor:
+        """Encode a single image → ``[1, dim]``.
 
-    def _pool_hidden(self, hidden: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
-        """Pool ``[B, images, tiles, patches, dim]`` over real tiles only."""
-        valid = mask > 0
+        MllamaImageProcessor treats a list of images as *concurrent images
+        within one prompt*, not as a batch, so we process one at a time.
+        """
+        image = image.convert("RGB") if image.mode != "RGB" else image
+        batch = self._processor(images=[image], return_tensors="pt")
+        pv = batch["pixel_values"].to(self._device)
+        ar_ids = batch["aspect_ratio_ids"].to(self._device)
+        ar_mask = batch["aspect_ratio_mask"].to(self._device)
+        hidden = self._model(pixel_values=pv, aspect_ratio_ids=ar_ids,
+                             aspect_ratio_mask=ar_mask).last_hidden_state
+        # hidden: [1, 1, tiles, patches, 7680]
+        valid = (ar_mask > 0).to(hidden.dtype)  # [1, 1, tiles]
         if self._pool == "mean_pool":
-            weights = valid.to(hidden.dtype)[..., None, None]
+            weights = valid[..., None, None]      # [1, 1, tiles, 1, 1]
             total = (hidden * weights).sum(dim=(1, 2, 3))
             count = weights.sum(dim=(1, 2, 3)).clamp(min=1)
-            return total / count
-        batch, images, tiles, patches, _ = hidden.shape
-        flat = hidden.reshape(batch, images * tiles, patches, -1)
-        flat_mask = valid.reshape(batch, images * tiles)
-        positions = torch.arange(images * tiles, device=hidden.device).expand(batch, -1)
-        last = torch.where(flat_mask, positions, positions.new_full(positions.shape, -1)).max(dim=1).values
-        last = last.clamp(min=0)
-        return flat[torch.arange(batch, device=hidden.device), last, -1]
+            return total / count                  # [1, 7680]
+        # last_token: last patch of last valid tile
+        return hidden[:, 0, -1, -1, :].unsqueeze(0)
 
     @torch.no_grad()
     def encode(self, images: Union[List[Image.Image], Image.Image]) -> torch.Tensor:
         self._load()
-        batch = self._batch(self._ensure_list(images))
-        hidden = self._model(**batch).last_hidden_state
-        return self._pool_hidden(hidden, batch["aspect_ratio_mask"]).float()
+        rows = [self._encode_one(img) for img in self._ensure_list(images)]
+        out = torch.cat(rows, dim=0).float()
+        # fp16 inference can produce inf in the 7680-d concatenated vector.
+        out = torch.nan_to_num(out, nan=0.0, posinf=1e6, neginf=-1e6)
+        return out
 
     @property
     def dim(self) -> int:

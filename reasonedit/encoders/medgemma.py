@@ -120,7 +120,9 @@ class MedGemmaEncoder(ImageEncoder):
             emb = hidden.mean(dim=1)
         else:
             emb = hidden[:, -1, :]
-        return emb.float()
+        emb = emb.float()
+        emb = torch.nan_to_num(emb, nan=0.0, posinf=1e6, neginf=-1e6)
+        return emb
 
     @property
     def dim(self) -> int:

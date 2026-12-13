@@ -30,6 +30,10 @@ emb = enc.encode(pil_image)          # → torch.Tensor [1, 1024]
 | `monet`          | `MONETEncoder`      | ViT-L/14 (CLIP)           | 768  | Dermatology    | Contrastive on 105K derm image-text pairs from medical literature                     | [Kim et al., Nature Medicine 2024](https://www.nature.com/articles/s41591-024-02887-x) |
 | `dermfm`         | `DermFMEncoder`     | ViT-L/16 (PanDerm + text) | 1024 | Dermatology    | Masked latent modelling (3M images) + multi-aspect contrastive alignment (517K pairs) | [Yan et al. 2026](https://arxiv.org/abs/2602.10624)                                    |
 | `dermfm-aligned` | `DermFMEncoder`     | same tower, projected     | 768  | Dermatology    | Same checkpoint. 768-d zero-shot projection instead of the 1024-d pre-head vector     | same                                                                                  |
+| `dermatollama-mean_pool` | `DermatoLlamaEncoder` | Mllama ViT (vision tower) | — | Dermatology | Llama-3.2-11B-Vision + DermaVLM LoRA. Mean of patch tokens. | — |
+| `dermatollama-last_token` | `DermatoLlamaEncoder` | same tower | — | Dermatology | Same checkpoint. Last sequence token. | — |
+| `medgemma-mean_pool` | `MedGemmaEncoder` | SigLIP ViT (vision tower) | — | Medical | google/medgemma-1.5-4b-it. Mean of patch tokens. | — |
+| `medgemma-last_token` | `MedGemmaEncoder` | same tower | — | Medical | Same checkpoint. Last sequence token. | — |
 
 ### Composite / edited encoders (registered via `edit_encoder`)
 
@@ -118,6 +122,8 @@ Most ViT encoders support `pool="cls"` (default) or `pool="mean"`:
 | BiomedCLIP       | HuggingFace (`microsoft/BiomedCLIP-*`)        | ✅ via `open_clip`                                     |
 | MONET            | HuggingFace (`suinleelab/monet`)              | ✅ via `transformers`                                  |
 | DermFM-Zero-Open | HuggingFace (`redlessone/DermFM-Zero`, gated) | ✅ official fork cloned on first use, then `open_clip` |
+| DermatoLlama | HuggingFace (`meta-llama/Llama-3.2-11B-Vision-Instruct` + `DermaVLM/DermatoLLama-full`) | ✅ via `transformers` + `peft` (gated) |
+| MedGemma | HuggingFace (`google/medgemma-1.5-4b-it`) | ✅ via `transformers` (gated) |
 
 **MONET** preprocessing is the one shipped with the checkpoint: resize and
 center-crop to 224, ImageNet mean and standard deviation. That is not the

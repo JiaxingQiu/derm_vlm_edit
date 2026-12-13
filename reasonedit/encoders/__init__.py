@@ -14,7 +14,9 @@ from .base import ImageEncoder
 from .images import ENCODE_SHORT_EDGE, downsize_pil, load_rgb
 from .biomedclip import BiomedCLIPEncoder
 from .dermfm import DermFMEncoder
+from .dermatollama import DermatoLlamaEncoder
 from .dinov2 import DINOv2Encoder
+from .medgemma import MedGemmaEncoder
 from .monet import MONETEncoder
 from .panderm import PanDermEncoder
 from .text import SentenceEncoder
@@ -31,6 +33,10 @@ _IMAGE = {
     "monet": (MONETEncoder, {}),
     "dermfm": (DermFMEncoder, {}),
     "dermfm-aligned": (DermFMEncoder, {"features": "aligned"}),
+    "dermatollama-mean_pool": (DermatoLlamaEncoder, {"pool": "mean_pool"}),
+    "dermatollama-last_token": (DermatoLlamaEncoder, {"pool": "last_token"}),
+    "medgemma-mean_pool": (MedGemmaEncoder, {"pool": "mean_pool"}),
+    "medgemma-last_token": (MedGemmaEncoder, {"pool": "last_token"}),
 }
 
 _TEXT = {
@@ -207,6 +213,8 @@ __all__ = [
     "PanDermEncoder",
     "MONETEncoder",
     "DermFMEncoder",
+    "DermatoLlamaEncoder",
+    "MedGemmaEncoder",
     "SentenceEncoder",
     "get_image_encoder",
     "get_text_encoder",

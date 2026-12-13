@@ -9,6 +9,7 @@ same edit. Body position is not here: it is anatomy, not an imaging artifact.
     hair          density=    none | peripheral | overlay
     purple_ink                surgical-pen scribbles
     ruler                     white ruler with ticks across the field edge
+    augment                   photometric perturbation (rotation, crop, jitter, flip)
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ ARTIFACTS = (
     "hair",
     "purple_ink",
     "ruler",
+    "augment",
 )
 
 _HAIR = {"none": 0, "peripheral": 12, "overlay": 70}
@@ -250,6 +252,33 @@ def _seed(image: Image.Image, variant: int, kind: int) -> int:
     return int((small.sum() + int(variant) * 10007 + int(kind) * 100003) % (2**32))
 
 
+def _augment(image: Image.Image, seed: int = 0) -> Image.Image:
+    """Photometric perturbation: rotation, crop, jitter, flip.
+
+    Same seed → same augmentation (deterministic via torch/random state).
+    """
+    import random as _random
+    import torch
+    import torchvision.transforms as T
+
+    aug = T.Compose([
+        T.RandomRotation(180),
+        T.RandomResizedCrop(image.size[0], scale=(0.85, 1.0)),
+        T.ColorJitter(brightness=0.2, contrast=0.2, saturation=0.15, hue=0.02),
+        T.RandomHorizontalFlip(p=0.5),
+        T.RandomVerticalFlip(p=0.5),
+    ])
+    torch_state = torch.random.get_rng_state()
+    py_state = _random.getstate()
+    torch.manual_seed(seed)
+    _random.seed(seed)
+    try:
+        return aug(image)
+    finally:
+        torch.random.set_rng_state(torch_state)
+        _random.setstate(py_state)
+
+
 _FNS = {
     "black_background": _black_background,
     "temperature": _temperature,
@@ -257,4 +286,5 @@ _FNS = {
     "hair": _hair,
     "purple_ink": _purple_ink,
     "ruler": _ruler,
+    "augment": _augment,
 }

@@ -639,10 +639,20 @@ def _fullimg(i: int) -> bytes:
 
 
 def _get_encoder(name: str):
-    """Lazy-load and cache an encoder model on GPU."""
+    """Lazy-load and cache an encoder model on GPU.
+
+    Only one encoder is kept in memory at a time — switching to a different
+    encoder evicts the previous one so GPU memory does not accumulate.
+    """
     if name in _encoder_cache:
         return _encoder_cache[name]
-    import torch
+    import torch, gc
+    # Evict all previously cached encoders to free GPU memory.
+    for old_name in list(_encoder_cache):
+        del _encoder_cache[old_name]
+    gc.collect()
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
     from reasonedit.encoders import get_image_encoder
     device = "cuda" if torch.cuda.is_available() else "cpu"
     print(f"[reembed] loading {name} on {device}", flush=True)
@@ -658,6 +668,7 @@ _SPURIOUS_ORDER = (
     "hair",
     "purple_ink",
     "ruler",
+    "augment",
 )
 
 

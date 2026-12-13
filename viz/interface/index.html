@@ -145,6 +145,7 @@
           </div>
           <div class="sp-row"><span class="lbl">Purple ink:</span><input type="checkbox" id="sp-ink"></div>
           <div class="sp-row"><span class="lbl">Ruler:</span><input type="checkbox" id="sp-ruler"></div>
+          <div class="sp-row"><span class="lbl">Augment:</span><button type="button" id="sp-augment" style="font-size:12px;padding:3px 10px;">Augment</button></div>
           <div id="sp-status"></div>
         </div>
         <button class="btn-green" id="ed-reembed">Re-embed ▶</button>
@@ -402,6 +403,7 @@
       const raw = parseInt(document.getElementById("sp-temp").value, 10);
       return (Number.isFinite(raw) ? raw : 0) / 100;
     }
+    let augmentOn = false;
     function resetSpurious() {
       document.getElementById("sp-black").checked = false;
       document.getElementById("sp-temp").value = "0";
@@ -412,6 +414,8 @@
       document.getElementById("sp-ruler").checked = false;
       document.getElementById("sp-seed").value = "0";
       document.getElementById("sp-status").textContent = "";
+      augmentOn = false;
+      document.getElementById("sp-augment").textContent = "Augment";
     }
     function spuriousBody() {
       const artifacts = {};
@@ -423,6 +427,7 @@
       if (hair !== "none") artifacts.hair = { density: hair };
       if (document.getElementById("sp-ink").checked) artifacts.purple_ink = true;
       if (document.getElementById("sp-ruler").checked) artifacts.ruler = true;
+      if (augmentOn) artifacts.augment = true;
       const seed = parseInt(document.getElementById("sp-seed").value, 10);
       return {
         index: edIndex,
@@ -497,6 +502,15 @@
     document.getElementById("sp-temp").addEventListener("change", applySpurious);
     document.getElementById("sp-seed").addEventListener("change", applySpurious);
     document.getElementById("sp-editor").addEventListener("change", applySpurious);
+    document.getElementById("sp-augment").addEventListener("click", () => {
+      augmentOn = !augmentOn;
+      document.getElementById("sp-augment").textContent = augmentOn ? "Augmented ✓" : "Augment";
+      if (augmentOn) {
+        const cur = parseInt(document.getElementById("sp-seed").value, 10) || 0;
+        document.getElementById("sp-seed").value = String(cur + 1);
+      }
+      applySpurious();
+    });
     document.getElementById("crop-btn").addEventListener("click", () => {
       cropMode = !cropMode;
       edCanvas.style.cursor = cropMode ? "crosshair" : "default";
@@ -687,7 +701,7 @@
         document.getElementById("legend").innerHTML = final.legend;
         renderMetrics(final.metrics);
         renderDxTable(final.dx_table);
-        Plotly.newPlot("plot", final.figure.data, final.figure.layout, { responsive: true, scrollZoom: true });
+        Plotly.newPlot("plot", final.figure.data, final.figure.layout, { responsive: true, scrollZoom: false });
         bind();
         plotted = true;
         say(final.status);

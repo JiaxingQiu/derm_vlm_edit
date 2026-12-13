@@ -29,7 +29,11 @@ if str(REPO) not in sys.path:
 
 from edit_encoder.shared.cache import CACHE_ROOT, run_dir
 
-PRETRAINED = ("panderm", "monet", "dermfm", "dermfm-aligned", "biomedclip", "dinov2")
+PRETRAINED = (
+    "panderm", "monet", "dermfm", "dermfm-aligned", "biomedclip", "dinov2",
+    "dermatollama-mean_pool", "dermatollama-last_token",
+    "medgemma-mean_pool", "medgemma-last_token",
+)
 Y_BASES = PRETRAINED
 IMAGE_EDITS = ("yolo_lesion", "malvil", "center")
 Y_LOSSES = ("infonce", "supcon")

@@ -117,7 +117,7 @@ class DermatoLlamaEncoder(ImageEncoder):
             "aspect_ratio_mask": batch["aspect_ratio_mask"].to(self._device),
         }
 
-    def _pool(self, hidden: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
+    def _pool_hidden(self, hidden: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
         """Pool ``[B, images, tiles, patches, dim]`` over real tiles only."""
         valid = mask > 0
         if self._pool == "mean_pool":
@@ -138,7 +138,7 @@ class DermatoLlamaEncoder(ImageEncoder):
         self._load()
         batch = self._batch(self._ensure_list(images))
         hidden = self._model(**batch).last_hidden_state
-        return self._pool(hidden, batch["aspect_ratio_mask"]).float()
+        return self._pool_hidden(hidden, batch["aspect_ratio_mask"]).float()
 
     @property
     def dim(self) -> int:

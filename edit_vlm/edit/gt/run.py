@@ -28,9 +28,9 @@ import sys
 import time
 from pathlib import Path
 
-GT_ROOT = Path(__file__).resolve().parent
-EDITING = GT_ROOT.parent
-EVAL = EDITING.parent / "eval"
+GT_ROOT = Path(__file__).resolve().parent          # edit_vlm/edit/gt/
+EDITING = GT_ROOT.parent                           # edit_vlm/edit/
+EVAL = EDITING.parent / "eval"                     # edit_vlm/eval/
 sys.path.insert(0, str(GT_ROOT))
 
 import settings as S

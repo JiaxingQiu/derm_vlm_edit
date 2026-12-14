@@ -30,7 +30,7 @@ EDITING_ROOT = SHARED_ROOT.parent                                 # edit_vlm/edi
 DERM_EDIT_ROOT = EDITING_ROOT.parent.parent                       # derm_vlm_edit/
 
 DATA_ROOT = DERM_EDIT_ROOT / "data"                              # symlinks into the preserved repo
-ANNOTATIONS_CSV = DATA_ROOT / "annotations_export.csv"
+ANNOTATIONS_CSV = DATA_ROOT / "annotations_export_11302026.csv"
 IMAGE_ROOT = DATA_ROOT / "images"                                # {id}_combined.jpg, {id}_photo.jpg, {id}_dscope.jpg
 MIDAS_DICT = DATA_ROOT / "midas_share_dictionary.json"
 # OOD saved top-3 responses, next to the other shared inputs:
@@ -65,13 +65,14 @@ MODEL_SHORT_TO_ANNOT = {
     "medgemma": "MedGemma",
     "dermatollama": "DermatoLlama",
     "dermato_llama": "DermatoLlama",
+    "gpt53": "GPT-5.3",
 }
 
 # ---------------------------------------------------------------------------
 # Experiment switches
 # ---------------------------------------------------------------------------
 # Target models we support for this experiment (annotation `model` column values).
-TARGET_MODELS = ("MedGemma", "DermatoLlama")
+TARGET_MODELS = ("MedGemma", "DermatoLlama", "GPT-5.3")
 
 # Default (user, model) pair for the first end-to-end run. Switch freely.
 DEFAULT_USER = "jesse.y.liu.md@gmail.com"

@@ -39,9 +39,9 @@ BASE_SEED = 42
 USER = "gt"
 MODELS = ("medgemma", "dermatollama")
 
-GT_ROOT = Path(__file__).resolve().parent
-EDITING_ROOT = GT_ROOT.parent
-DERM_EDIT_ROOT = EDITING_ROOT.parent.parent
+GT_ROOT = Path(__file__).resolve().parent          # edit_vlm/edit/gt/
+EDITING_ROOT = GT_ROOT.parent                      # edit_vlm/edit/
+DERM_EDIT_ROOT = EDITING_ROOT.parent.parent        # derm_vlm_edit/
 
 _shared = str(EDITING_ROOT / "shared")
 if _shared not in sys.path:

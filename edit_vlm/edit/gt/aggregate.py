@@ -12,8 +12,8 @@ import statistics
 import sys
 from pathlib import Path
 
-GT_ROOT = Path(__file__).resolve().parent
-EDITING = GT_ROOT.parent
+GT_ROOT = Path(__file__).resolve().parent          # edit_vlm/edit/gt/
+EDITING = GT_ROOT.parent                           # edit_vlm/edit/
 sys.path.insert(0, str(GT_ROOT))
 if str(EDITING / "shared") not in sys.path:
     sys.path.insert(0, str(EDITING / "shared"))

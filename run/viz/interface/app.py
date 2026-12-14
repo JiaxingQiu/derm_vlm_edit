@@ -404,7 +404,7 @@ def _retrieval_table(
     if mode != "dscope" or eval_col not in df.columns:
         return None
     try:
-        from edit_encoder.edit.shared.eval import retrieval_metrics
+        from edit_encoder.eval.retrieval import retrieval_metrics
         from edit_encoder.edit.shared.split import get_split
     except Exception:
         return None

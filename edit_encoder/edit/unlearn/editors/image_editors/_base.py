@@ -18,7 +18,7 @@ if str(_REPO) not in sys.path:
     sys.path.insert(0, str(_REPO))
 
 from edit_encoder.edit.shared.cache import run_dir, save_embeddings
-from edit_encoder.edit.shared.eval import print_table, retrieval_metrics
+from edit_encoder.eval.retrieval import print_table, retrieval_metrics
 from edit_encoder.edit.shared.split import get_split
 from edit_encoder.edit.unlearn.data import images
 from edit_encoder.edit.unlearn.editors.image_editors._crop import crop_square

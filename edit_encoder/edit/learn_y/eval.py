@@ -30,7 +30,7 @@ from data_norm.image_norm import load_rgb
 from edit_encoder.edit.learn_y.augment import normalize
 from edit_encoder.edit.learn_y.encoder import LearnYEncoder, checkpoint_file, encoder_name
 from edit_encoder.edit.shared.cache import save_embeddings
-from edit_encoder.edit.shared.eval import print_table, retrieval_metrics
+from edit_encoder.eval.retrieval import print_table, retrieval_metrics
 from edit_encoder.edit.shared.split import get_split
 from edit_encoder.edit.unlearn.train import N_TRAIN, N_VAL, _device
 

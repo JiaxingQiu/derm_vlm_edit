@@ -522,7 +522,7 @@ def _score_rows(
     import numpy as np
 
     from edit_encoder.edit.learn_y.data import eval_column, known_mask
-    from edit_encoder.edit.shared.eval import print_table, retrieval_metrics
+    from edit_encoder.eval.retrieval import print_table, retrieval_metrics
     from edit_encoder.edit.shared.split import get_split
 
     col = eval_column(eval_label, frame.columns)

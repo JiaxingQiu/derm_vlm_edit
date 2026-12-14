@@ -611,10 +611,15 @@ def click(i: int):
 
 def _caption(row) -> str:
     import html
+    color = _view.get("color") or "y16"
     lines = [f"<b>{html.escape(str(row.case_id))}</b>"]
-    ymid = str(getattr(row, "y_mid", "")) if "y_mid" in getattr(row, "index", []) else ""
-    if ymid and ymid.lower() not in ("nan", "none", ""):
-        lines.append(html.escape(ymid))
+    if color in getattr(row, "index", []):
+        lines.append(html.escape(str(row[color])))
+    if color != "y16" and "y16" in getattr(row, "index", []):
+        lines.append(html.escape(str(row.y16)))
+    skin = html.escape(str(row.x_skintype)) if "x_skintype" in getattr(row, "index", []) else ""
+    site = html.escape(str(row.x_location)) if "x_location" in getattr(row, "index", []) else ""
+    lines.append(f"{skin} · {site}")
     return "<br>".join(lines)
 
 

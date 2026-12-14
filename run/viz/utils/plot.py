@@ -212,10 +212,20 @@ def _field(row, column: str) -> str:
 
 
 def _marks(row, other, color: str = "y16") -> str:
-    ymid = _field(row, "y_mid")
-    if ymid and ymid == _field(other, "y_mid") and ymid.lower() not in ("unknown", "nan", "none", ""):
-        return "<br><span style='color:#1a7f37'>same diagnosis</span>"
-    return ""
+    bits = []
+    if color != "y16":
+        left = _field(row, color)
+        if left and left == _field(other, color) and left.lower() not in ("unknown", "nan", "none", ""):
+            bits.append("same " + COLUMNS.get(color, color))
+    diagnosis = _field(row, "y16")
+    if diagnosis and diagnosis == _field(other, "y16") and diagnosis != "unknown":
+        bits.append("same diagnosis")
+    patient = _field(row, "patient_id")
+    if patient and patient == _field(other, "patient_id") and patient != "unknown":
+        bits.append("same patient")
+    if not bits:
+        return ""
+    return "<br><span style='color:#1a7f37'>" + ", ".join(bits) + "</span>"
 
 
 def _page(figure, marker, df, thumbs, idx, dist, colors, legends, color, xy) -> str:
@@ -235,7 +245,6 @@ def _page(figure, marker, df, thumbs, idx, dist, colors, legends, color, xy) -> 
             "y": float(xy[i, 1]),
             "case_id": str(row.case_id),
             "y16": html.escape(str(row.y16)),
-            "y_mid": html.escape(str(row.y_mid)) if "y_mid" in df.columns else "",
             "label": html.escape(str(df.iloc[i][color])) if color in df.columns else html.escape(str(row.y16)),
             "skin": html.escape(str(row.x_skintype)),
             "site": html.escape(str(row.x_location)),
@@ -307,7 +316,9 @@ function card(slot, point, caption) {
   return `<figure id="card-${slot}"><img src="${point.src}"><figcaption>${caption}</figcaption></figure>`;
 }
 function pointCaption(point) {
-  return `<b>${point.case_id}</b><br>${point.y_mid || point.y16}`;
+  const value = point.label || point.y16;
+  const diagnosis = point.label && point.label !== point.y16 ? `<br>${point.y16}` : "";
+  return `<b>${point.case_id}</b><br>${value}${diagnosis}<br>${point.skin} · ${point.site}`;
 }
 function render(i) {
   const point = DATA.points[i];

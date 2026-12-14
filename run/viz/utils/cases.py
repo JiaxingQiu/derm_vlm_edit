@@ -44,7 +44,7 @@ def cases(mode: str) -> pd.DataFrame:
     return df
 
 
-_AI_LABELS_DIR = REPO / "edit_encoder" / "unlearn" / "label_spurious" / "ai_labels"
+_AI_LABELS_DIR = REPO / "edit_encoder" / "edit" / "unlearn" / "label_spurious" / "ai_labels"
 
 
 _EXCLUDE_MODELS = ("opus48",)

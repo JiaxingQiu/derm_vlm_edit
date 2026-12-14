@@ -24,28 +24,28 @@ python -m ipykernel install --user --name dermedit --display-name "dermedit"
 
 ## Pipeline
 
-### Stage 1 — Normalize corrections (`data_norm/`)
+### Stage 1 — Normalize corrections (`eng/text_norm/`)
 
-Rule-map free-text corrections to the 16-class MIDAS `y16` taxonomy, then ask GPT-4o only where the rule label disagrees with MIDAS pathology ground truth. Output goes to `data/normed/`. See [`data_norm/README.md`](data_norm/README.md).
+Rule-map free-text corrections to the 16-class MIDAS `y16` taxonomy, then ask GPT-4o only where the rule label disagrees with MIDAS pathology ground truth. Output goes to `data/normed/`. See [`eng/text_norm/README.md`](eng/text_norm/README.md).
 
 ```bash
-cd data_norm && jupyter notebook soft_normalize.ipynb
+cd eng/text_norm && jupyter notebook soft_normalize.ipynb
 ```
 
-### Stage 2 — Tune the balancing weight (`reasonedit/auto_scaler/`)
+### Stage 2 — Tune the balancing weight (`edit_vlm/reasonedit/auto_scaler/`)
 
 One job per image encoder records two balancing weights: one from COCO images and one from a Fitzpatrick17k dermatology subset. Existing entries are kept unless `--overwrite`.
 
 ```bash
-cd jobs/tune_scaler
+cd run/jobs/tune_scaler
 sbatch tune.sbatch dinov2 sbert
 sbatch tune.sbatch panderm sbert
 sbatch tune.sbatch biomedclip sbert
 ```
 
-Weights land in `reasonedit/auto_scaler/scalers.yaml`.
+Weights land in `edit_vlm/reasonedit/auto_scaler/scalers.yaml`.
 
-### Stage 3 — Edit and evaluate (`editing/eval/run.py`)
+### Stage 3 — Edit and evaluate (`edit_vlm/eval/run.py`)
 
 One job = one (encoder × retrieval image × scaler dataset) configuration. Edits MedGemma then DermatoLlama and writes all eight metrics.
 
@@ -64,7 +64,7 @@ One job = one (encoder × retrieval image × scaler dataset) configuration. Edit
 | `run_dscope.sbatch` | dscope | cama |
 
 ```bash
-cd jobs/eval
+cd run/jobs/eval
 sbatch run_combined.sbatch --image-encoder panderm --scaler-dataset derm
 sbatch run_photo.sbatch    --image-encoder panderm --scaler-dataset derm
 sbatch run_dscope.sbatch   --image-encoder panderm --scaler-dataset derm
@@ -72,9 +72,9 @@ sbatch run_dscope.sbatch   --image-encoder panderm --scaler-dataset derm
 
 Defaults are `dinov2` + `coco`, so those flags can be omitted.
 
-### Ground-truth edits (`editing/gt_edit/`)
+### Ground-truth edits (`edit_vlm/edit/gt_edit/`)
 
-A separate run edits each VLM toward the MIDAS `y16` label on that model's own top-1 errors, then bootstraps the fraction of errors used as edits. It does not read the dermatologist corrections. Details, job commands, and the result layout are in [`editing/gt_edit/README.md`](editing/gt_edit/README.md).
+A separate run edits each VLM toward the MIDAS `y16` label on that model's own top-1 errors, then bootstraps the fraction of errors used as edits. It does not read the dermatologist corrections. Details, job commands, and the result layout are in [`edit_vlm/edit/gt_edit/README.md`](edit_vlm/edit/gt_edit/README.md).
 
 ---
 
@@ -97,24 +97,24 @@ Perturb metrics: `reliability`, `text_generality`, `image_generality`, `locality
 OOD metric: `generality` (includes accuracy before/after, generality, locality).
 Model: `medgemma` or `dermatollama`.
 
-[`notebooks/report.ipynb`](notebooks/report.ipynb) reads the JSONs into one three-sheet workbook per encoder and scaler. `dinov2` with `coco` writes `results/report_YYYYMMDD.xlsx`. The PanDerm and BiomedCLIP cells write `results/report_panderm_derm_YYYYMMDD.xlsx` and `results/report_biomedclip_derm_YYYYMMDD.xlsx`. [`notebooks/gt_edit_report.ipynb`](notebooks/gt_edit_report.ipynb) prints the ground-truth bootstrap, one table per VLM with a row per `p`. Saving the workbook is a commented cell at the bottom.
+[`run/notebooks/report.ipynb`](run/notebooks/report.ipynb) reads the JSONs into one three-sheet workbook per encoder and scaler. `dinov2` with `coco` writes `results/report_YYYYMMDD.xlsx`. The PanDerm and BiomedCLIP cells write `results/report_panderm_derm_YYYYMMDD.xlsx` and `results/report_biomedclip_derm_YYYYMMDD.xlsx`. The ground-truth notebooks under `run/notebooks/` print the bootstrap, one table per VLM with a row per `p`.
 
 ---
 
 ## Layout
 
 ```
-data_norm/                 Stage 1: soft y16 normalization
-reasonedit/auto_scaler/    Stage 2: scaler tuning (scalers.yaml, tune.py)
-editing/eval/run.py        Stage 3: edit + evaluate (one config, both models)
-editing/shared/            Paths, config, annotation parsing, diagnosis normalization
-editing/perturb_generality/   Reliability, text/image generality, locality
-editing/ood_generality/       OOD generality / locality / accuracy
-jobs/tune_scaler/          Stage 2 sbatch
-jobs/eval/                 Stage 3 sbatch
-jobs/gt_edit/              Ground-truth edit sbatch
-editing/gt_edit/           Ground-truth y16 edits
-notebooks/report.ipynb     Human-edit JSONs → xlsx workbook
-notebooks/gt_edit_report.ipynb  Ground-truth mean ± std over p
-results/                   JSON metrics per (tag, metric, model)
+eng/text_norm/                       Stage 1: soft y16 normalization
+eng/image_norm/                      Shared image transforms
+edit_vlm/reasonedit/auto_scaler/     Stage 2: scaler tuning
+edit_vlm/edit/shared/                Paths, config, diagnosis normalization
+edit_vlm/edit/gt_edit/               Ground-truth y16 edits
+edit_vlm/eval/run.py                 Stage 3: edit + evaluate
+edit_vlm/eval/perturb_generality/    Reliability, text/image generality, locality
+edit_vlm/eval/ood_generality/        OOD generality
+edit_encoder/edit/                   Encoder edits
+run/jobs/                            Slurm sbatch
+run/notebooks/                       Report notebooks
+run/viz/                             Embedding interface
+results/                             JSON metrics
 ```

@@ -129,7 +129,7 @@ class DermatoLlamaEncoder(ImageEncoder):
             count = weights.sum(dim=(1, 2, 3)).clamp(min=1)
             return total / count                  # [1, 7680]
         # last_token: last patch of last valid tile
-        return hidden[:, 0, -1, -1, :].unsqueeze(0)
+        return hidden[:, 0, -1, -1, :]
 
     @torch.no_grad()
     def encode(self, images: Union[List[Image.Image], Image.Image]) -> torch.Tensor:

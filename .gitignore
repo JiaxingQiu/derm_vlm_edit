@@ -21,6 +21,7 @@ tokens.py
 
 # Results / artifacts
 results/
+backups/
 hf_cache/
 cache/
 cache*/

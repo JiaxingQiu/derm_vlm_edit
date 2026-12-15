@@ -45,5 +45,5 @@ echo "Node: $(hostname)"
 nvidia-smi || true
 export OMP_NUM_THREADS=${SLURM_CPUS_PER_TASK:-1}
 
-cd /scratch/jq2uw/MME/derm_vlm_edit/edit_vlm/edit/gt_edit
+cd /scratch/jq2uw/MME/derm_vlm_edit/edit_vlm/edit/gt
 python run.py --model "$MODEL" --p "$P" "$@"

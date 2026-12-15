@@ -37,7 +37,7 @@ def project(row: dict, kind: str) -> dict:
     return {
         "uid": f"{prefix}__{safe_user}__{row['model']}__{row['case_id']}",
         "image": row["image"],
-        "key_image": "",
+        "key_image": row.get("key_image") or "",
         "question": C.QUESTION,
         "answer": answer,
         "rationale": row.get("reasoning", ""),
@@ -92,32 +92,29 @@ def split_longitudinal(
     edits: list[dict],
     non_edits: list[dict],
     p: float,
-) -> tuple[list[dict], list[dict], list[dict], list[dict]]:
+) -> tuple[list[dict], list[dict], list[dict]]:
     """First-p% temporal split.
 
     Parameters
     ----------
     edits, non_edits : lists sorted by annotation order (``idx``).
     p : float
-        Percentage (1–100) of each stream to use for the edit / locality sets.
+        Percentage (1–100) of edits to use for the codebook.
 
     Returns
     -------
     edit_set : first p% of edits → codebook for ReasonEdit
-    locality : first p% of non-edits → in-distribution locality evaluation
+    locality : ALL non-edits → locality evaluation
     ood_generality : remaining edits → OOD generality evaluation
-    ood_locality : remaining non-edits → OOD locality evaluation
     """
     n_edit = edit_count(len(edits), p)
-    n_loc = edit_count(len(non_edits), p)
 
     edit_set = [project(row, "edit") for row in edits[:n_edit]]
     ood_generality = [project(row, "ood") for row in edits[n_edit:]]
-    locality = [project(row, "locality") for row in non_edits[:n_loc]]
-    ood_locality = [project(row, "locality") for row in non_edits[n_loc:]]
+    locality = [project(row, "locality") for row in non_edits]
 
     _log_split("longitudinal", p, edits, edit_set, ood_generality)
-    return edit_set, locality, ood_generality, ood_locality
+    return edit_set, locality, ood_generality
 
 
 # ── Split: stratified-temporal by corrected label ────────────────────────
@@ -127,7 +124,7 @@ def split_stratified(
     non_edits: list[dict],
     p: float,
     seed: int = 42,
-) -> tuple[list[dict], list[dict], list[dict], list[dict]]:
+) -> tuple[list[dict], list[dict], list[dict]]:
     """Stratified-temporal split: first p% per corrected-label stratum.
 
     Within each label group the edits are already sorted by annotation order,
@@ -145,9 +142,8 @@ def split_stratified(
     Returns
     -------
     edit_set : first p% of edits per stratum → codebook
-    locality : non-edits whose ``idx`` ≤ last edit_set idx → in-distribution locality
+    locality : all non-edits → locality evaluation
     ood_generality : remaining edits → OOD generality evaluation
-    ood_locality : remaining non-edits → OOD locality evaluation
     """
     groups: dict[str, list[int]] = {}
     for i, row in enumerate(edits):
@@ -164,18 +160,10 @@ def split_stratified(
 
     edit_set = [project(edits[i], "edit") for i in range(len(edits)) if i in picked]
     ood_generality = [project(edits[i], "ood") for i in range(len(edits)) if i not in picked]
-
-    # Split non-edits at the temporal boundary of the edit set
-    if picked:
-        max_edit_idx = max(edits[i]["idx"] for i in picked)
-        locality = [project(r, "locality") for r in non_edits if r["idx"] <= max_edit_idx]
-        ood_locality = [project(r, "locality") for r in non_edits if r["idx"] > max_edit_idx]
-    else:
-        locality = [project(r, "locality") for r in non_edits]
-        ood_locality = []
+    locality = [project(r, "locality") for r in non_edits]
 
     _log_split("stratified", p, edits, edit_set, ood_generality)
-    return edit_set, locality, ood_generality, ood_locality
+    return edit_set, locality, ood_generality
 
 
 # ── Logging ──────────────────────────────────────────────────────────────

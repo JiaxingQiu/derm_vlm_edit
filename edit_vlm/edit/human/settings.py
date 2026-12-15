@@ -46,7 +46,7 @@ MODELS = ("medgemma", "dermatollama", "gpt53")
 
 # ── Label resolution ─────────────────────────────────────────────────────
 # Which normalization grain to use for defining errors and scoring.
-# y16 = 16-class MIDAS, y_mid = 5-class morphologic, y3 = malignant/benign/other
+# y16 = 16-class MIDAS, y_mid = 6-class (Melanoma separate from benign melanocytic), y3 = malignant/benign/other
 LABEL_RESOLUTIONS = ("y16", "y_mid", "y3")
 DEFAULT_LABEL_RESOLUTION = "y_mid"
 

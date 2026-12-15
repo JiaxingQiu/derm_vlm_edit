@@ -43,12 +43,19 @@ represented while preserving the temporal property that the edit set comes
 from the annotator's earlier work.
 
 ```
-per label stratum:  first p% (temporal) → edit set
+per label stratum:  first p% (temporal) → edit set (codebook)
                     remaining           → OOD generality
 
-non-edits with idx ≤ max edit_set idx   → locality
-non-edits with idx > max edit_set idx   → OOD locality
+ALL non-edits                           → locality
 ```
+
+The OOD evaluation pool is ``ood_generality + locality``. The notebook
+separates them by ``correct_before`` into OOD generality (originally wrong)
+and OOD locality (originally correct).
+
+Non-edits are not split temporally: the in-dist vs OOD distinction only
+applies to edits (seen vs unseen error patterns), not to cases the VLM
+already gets right.
 
 **Why**: pure temporal can give a lopsided codebook if early annotations
 cluster on one label. Stratified-temporal avoids this while still simulating
@@ -64,8 +71,7 @@ After editing the VLM with the edit set, we evaluate:
 | **Text generality** | Edit set (paraphrased) | Same with rephrased questions? |
 | **Image generality** | Edit set (augmented) | Same with perturbed images? |
 | **OOD generality** | Held-out edits | Does the fix transfer to unseen errors? |
-| **Locality** | Non-edits (in-distribution) | Are correct answers preserved? |
-| **OOD locality** | Held-out non-edits | Are future correct answers preserved? |
+| **OOD locality** | All non-edits | Are correct answers preserved after editing? |
 
 ## p% grid
 

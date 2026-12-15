@@ -96,6 +96,18 @@ def run_draw_loop(
         print(f"  [{scope}] no edits, skip")
         return
 
+    from retrieval_images import attach, require_present
+
+    attach(edits, S.RETRIEVAL_IMAGE)
+    attach(non_edits, S.RETRIEVAL_IMAGE)
+    if S.CROP != "none":
+        from retrieval_crop import apply_crop
+
+        apply_crop(edits, S.CROP)
+        apply_crop(non_edits, S.CROP)
+    require_present(edits, "edits")
+    require_present(non_edits, "non-edits")
+
     Suite, perturb_root, ood_root = load_eval_suites()
     perturb = Suite(perturb_root)
     ood = Suite(ood_root)
@@ -125,15 +137,15 @@ def run_draw_loop(
             seed = S.BASE_SEED + draw
 
             if split == "longitudinal":
-                edit_set, locality, ood_generality, ood_locality = \
+                edit_set, locality, ood_generality = \
                     split_longitudinal(edits, non_edits, p)
             elif split == "stratified":
-                edit_set, locality, ood_generality, ood_locality = \
+                edit_set, locality, ood_generality = \
                     split_stratified(edits, non_edits, p, seed)
             else:
                 raise ValueError(f"unknown split: {split!r}")
 
-            ood_rows = ood_generality + ood_locality
+            ood_rows = ood_generality + locality
 
             meta = {
                 "scope": scope,

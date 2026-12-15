@@ -49,7 +49,7 @@ class ComposeConfig:
     p_temperature: float = 0.5
     temperature_low: float = -0.5
     temperature_high: float = 0.5
-    p_dscope_border: float = 0.5
+    p_dscope_border: float = 0.0
     p_hair: float = 0.5
     hair_densities: tuple = ("peripheral", "overlay")
     p_purple_ink: float = 0.5
@@ -109,12 +109,17 @@ class Editor:
         Returns ``(image, draw)``. ``draw`` records the seed and, for each
         artifact, the parameters that fired or ``None`` when the gate was off.
         The same seed returns the same image and the same draw.
+
+        The image is normalized (short-edge resize) before any edits so that
+        pixel-level artifacts are consistent regardless of source resolution.
         """
+        from data_norm.image_norm import load_rgb
+
         config = config or ComposeConfig()
         master = self.seed if seed is None else int(seed)
         rng = np.random.default_rng(np.random.SeedSequence([master & 0xFFFFFFFF, master >> 32]))
         draw = {"seed": master}
-        out = image
+        out = load_rgb(image)
         for name in _COMPOSE_ORDER:
             gate = _gate(config, name)
             if float(rng.random()) >= gate:
@@ -124,14 +129,6 @@ class Editor:
             child = int(rng.integers(0, 2**31 - 1))
             out = self.apply(out, name, seed=child, **params)
             draw[name] = params or True
-        if out is image:
-            from PIL import Image
-
-            if isinstance(image, Image.Image):
-                out = image.convert("RGB") if image.mode != "RGB" else image.copy()
-            else:
-                with Image.open(image) as opened:
-                    out = opened.convert("RGB")
         return out, draw
 
 
@@ -163,8 +160,10 @@ def _gate(config: ComposeConfig, name: str) -> float:
 
 def _params(config: ComposeConfig, name: str, rng: np.random.Generator) -> dict:
     if name == "temperature":
-        low, high = config.temperature_low, config.temperature_high
-        return {"delta": float(rng.uniform(low, high))}
+        low, high = float(config.temperature_low), float(config.temperature_high)
+        if low == high:
+            return {"delta": low}
+        return {"mode": "cool" if float(rng.random()) < 0.5 else "warm"}
     if name == "hair":
         densities = tuple(config.hair_densities)
         if not densities:

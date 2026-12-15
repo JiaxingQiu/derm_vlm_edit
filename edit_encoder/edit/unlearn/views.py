@@ -85,7 +85,10 @@ def _label(draw: dict) -> str:
     parts = []
     t = draw.get("temperature")
     if t and isinstance(t, dict):
-        parts.append(f"t{t['delta']:+.1f}")
+        if "delta" in t:
+            parts.append(f"t{t['delta']:+.1f}")
+        else:
+            parts.append("t+" if t.get("mode") == "warm" else "t-")
     if draw.get("crop"):
         span = draw["crop"].get("span", "?") if isinstance(draw["crop"], dict) else "?"
         parts.append(f"c{span}")

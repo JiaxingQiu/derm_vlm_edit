@@ -9,7 +9,7 @@ Public API
 normalize(raw)         -> NormDx   full normalization (norm string + y16/y_mid/y3)
 to_y16(raw)            -> str|None shortcut: free text -> y16 label
 to_y_mid(raw)          -> str|None shortcut: free text -> 5-class morphological label
-to_y3(raw)             -> str|None shortcut: free text -> malignant / benign / other
+to_y3(raw)             -> str|None shortcut: free text -> malignant / benign (None if excluded)
 match_y16(pred, y16)   -> bool     universal y16 comparison
 match_y_mid(pred, mid) -> bool     universal y_mid comparison
 """
@@ -41,29 +41,29 @@ CANON_Y16 = [
     "Unknown",
 ]
 
-# MIDAS y3 is a fixed collapse of y16, observed one-to-one on lesions with a
-# single y16 label. "other" is a real class, not a fallback for unknown text.
-CANON_Y3 = ("malignant", "benign", "other")
+# MIDAS y3 binary grouping — matches the MIDAS paper (Chiou et al. Fig 1).
+# Non-neoplastic and Unknown are excluded (mapped to None).
+CANON_Y3 = ("malignant", "benign")
 Y16_TO_Y3 = {
     "Basal Cell Carcinoma": "malignant",
     "Squamous Cell Carcinoma": "malignant",
     "Squamous Cell Carcinoma In Situ": "malignant",
-    "Actinic Keratosis": "malignant",
     "Melanoma": "malignant",
     "Other Malignant": "malignant",
+    "Actinic Keratosis": "benign",
     "Melanocytic Nevus": "benign",
     "Seborrheic Keratosis": "benign",
     "Dermatofibroma": "benign",
     "Hemangioma": "benign",
     "Fibrous Papule": "benign",
     "Other Benign": "benign",
-    "Non-neoplastic": "other",
-    "Melanocytic Lesion": "other",
-    "Melanocytic Tumor": "other",
-    "Unknown": "other",
+    "Melanocytic Lesion": "benign",
+    "Melanocytic Tumor": "benign",
+    "Non-neoplastic": None,
+    "Unknown": None,
 }
 assert set(Y16_TO_Y3) == set(CANON_Y16)
-assert set(Y16_TO_Y3.values()) <= set(CANON_Y3)
+assert set(v for v in Y16_TO_Y3.values() if v is not None) == set(CANON_Y3)
 
 # 6-class clinically meaningful grouping of y16. See README.md in this directory.
 # Melanoma is separated from benign melanocytic lesions because it is the

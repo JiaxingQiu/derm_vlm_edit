@@ -13,16 +13,43 @@ pip install -r requirements.txt
 ```
 
 Optional — Jupyter kernel:
+
 ```bash
 conda install jupyterlab ipykernel notebook -y
 python -m ipykernel install --user --name dermedit --display-name "dermedit"
 ```
 
-`data/` is local (gitignored): annotation export, images, and MIDAS tables.
+`data/` is local and gitignored. Stage 0 fills it. Later stages only read that folder.
 
 ---
 
 ## Pipeline
+
+### Stage 0 — Prepare `data/`
+
+
+**External users** — download these from the shared Google Drive (with granted access):
+
+- `data_share.tar.zst` → MIDAS parquets + dictionary
+- `results.tar.zst` → prepared images + prediction CSVs
+```bash
+cd derm_vlm_edit
+mkdir -p data
+tar -C data -I zstd -xf /path/to/data_share.tar.zst
+tar -C data -I zstd -xf /path/to/results.tar.zst
+```
+- Download `annotation_experts.csv` from the same Google Drive and put it in `data/`.
+
+**Internal UVA users** — symlink from the lab mirror instead:
+
+```bash
+cd derm_vlm_edit
+mkdir -p data
+ln -sfn /standard/hartvigsen_lab/joyqiu/derm_vlms/data_share data/data_share
+ln -sfn /standard/hartvigsen_lab/joyqiu/derm_vlms/results    data/results
+```
+- Download `annotation_experts.csv` from the same Google Drive and put it in `data/`.
+
 
 ### Stage 1 — Normalize corrections (`eng/text_norm/`)
 
@@ -49,19 +76,19 @@ Weights land in `edit_vlm/reasonedit/auto_scaler/scalers.yaml`.
 
 One job = one (encoder × retrieval image × scaler dataset) configuration. Edits MedGemma then DermatoLlama and writes all eight metrics.
 
-| Hyperparameter | Options |
-|---|---|
-| Image encoder | `dinov2`, `panderm`, `biomedclip` |
-| Retrieval image | `combined`, `photo`, `dscope` |
-| Scaler dataset | `coco`, `derm` |
+| Hyperparameter  | Options                                 |
+| --------------- | --------------------------------------- |
+| Image encoder   | `dinov2`, `panderm`, `biomedclip` |
+| Retrieval image | `combined`, `photo`, `dscope`     |
+| Scaler dataset  | `coco`, `derm`                      |
 
 3 × 3 × 2 = **18 jobs**. Three sbatch files bake in the retrieval image and account:
 
-| File | Retrieval image | Account |
-|---|---|---|
-| `run_combined.sbatch` | combined | hartvigsen_lab |
-| `run_photo.sbatch` | photo | cama |
-| `run_dscope.sbatch` | dscope | cama |
+| File                    | Retrieval image | Account        |
+| ----------------------- | --------------- | -------------- |
+| `run_combined.sbatch` | combined        | hartvigsen_lab |
+| `run_photo.sbatch`    | photo           | cama           |
+| `run_dscope.sbatch`   | dscope          | cama           |
 
 ```bash
 cd run/jobs/eval
@@ -87,11 +114,11 @@ results/perturb_gen/{tag}/collect/{metric}__all__{model}.json
 results/ood_gen/{tag}/collect/generality__all__{model}.json
 ```
 
-| Encoder | Image | Scaler | Tag example |
-|---|---|---|---|
-| dinov2 | combined | coco | `standalone_dual_10` |
-| panderm | photo | derm | `standalone_dual_10_photo_panderm_derm` |
-| biomedclip | dscope | derm | `standalone_dual_10_dscope_biomedclip_derm` |
+| Encoder    | Image    | Scaler | Tag example                                   |
+| ---------- | -------- | ------ | --------------------------------------------- |
+| dinov2     | combined | coco   | `standalone_dual_10`                        |
+| panderm    | photo    | derm   | `standalone_dual_10_photo_panderm_derm`     |
+| biomedclip | dscope   | derm   | `standalone_dual_10_dscope_biomedclip_derm` |
 
 Perturb metrics: `reliability`, `text_generality`, `image_generality`, `locality`.
 OOD metric: `generality` (includes accuracy before/after, generality, locality).

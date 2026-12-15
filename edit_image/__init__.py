@@ -63,14 +63,6 @@ class ComposeConfig:
 
 # Named presets ---------------------------------------------------------
 
-ComposeConfig.EVAL = ComposeConfig()
-
-ComposeConfig.EVAL_STRONG = ComposeConfig(
-    p_black_background=0, p_temperature=0, p_dscope_border=0,
-    p_hair=0, p_purple_ink=0, p_ruler=0, p_crop=0,
-    p_augment=1, augment_strength="strong", augment_size=224,
-)
-
 ComposeConfig.TRAINING = ComposeConfig(
     p_black_background=0, p_dscope_border=0, p_ruler=0,
     p_temperature=1.0, temperature_low=-0.5, temperature_high=0.5,

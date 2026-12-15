@@ -3,9 +3,8 @@
 Each scorer copies its query set. The codebook itself is left as `edit` built it.
 Locality generates the untouched cases twice: once with no fact, once with retrieval.
 
-Image generality draws one composed counterfactual per case from ``edit_image``.
-Each spurious artifact is an independent gate. The realized gates are stored on
-the case as ``draw``.
+Image generality scores eight single-factor views per case. Each view edits
+the retrieval image once. The view name is stored on the case.
 """
 
 from __future__ import annotations
@@ -158,28 +157,51 @@ def eval_locality(editor, vlm, locality_edits, config, *, norm_answer, max_new_t
     return n_ok, rows
 
 
-def eval_image(editor, vlm, queries, *, norm_answer, max_new_tokens, seed, user, model_short,
-               strong=False):
-    """Perturb the retrieval image, then score.
+# One edit each. Photometric is the strong augment.
+_IMAGE_VIEWS = (
+    ("black_background", "black_background", {}),
+    ("temperature_cool", "temperature", {"mode": "cool"}),
+    ("temperature_warm", "temperature", {"mode": "warm"}),
+    ("hair_peripheral", "hair", {"density": "peripheral"}),
+    ("hair_overlay", "hair", {"density": "overlay"}),
+    ("purple_ink", "purple_ink", {}),
+    ("ruler", "ruler", {}),
+    ("photometric", "augment", {"strength": "strong", "size": 224}),
+)
 
-    The default draw is the composed spurious process from ``edit_image``.
-    ``strong=True`` is the photometric-only stress test (scaler ablation).
+
+def eval_image(editor, vlm, queries, *, norm_answer, max_new_tokens, seed, user, model_short):
+    """Score eight single-factor edits of the retrieval image.
+
+    Each source case becomes eight rows. ``uid`` is unique per view so the
+    retrieval log does not collapse them. ``source_uid`` is the original case.
     """
-    from edit_image import ComposeConfig, Editor, stable_seed
+    from data_norm.image_norm import load_rgb
+    from edit_image import Editor, stable_seed
 
-    config = ComposeConfig.EVAL_STRONG if strong else ComposeConfig.EVAL
     image_editor = Editor("manual")
     ds = _clone(queries)
+    expanded = []
     for ex in ds.data:
-        aug_seed = stable_seed(seed, user, model_short, ex["uid"])
         field = "key_image" if ex.get("key_image") else "image"
-        edited, draw = image_editor.compose(ex[field], seed=aug_seed, config=config)
-        ex[field] = edited
-        ex["spurious_draw"] = draw
+        base = load_rgb(ex[field])
+        master = stable_seed(seed, user, model_short, ex["uid"])
+        for name, artifact, params in _IMAGE_VIEWS:
+            child = copy.deepcopy(ex)
+            child[field] = image_editor.apply(
+                base.copy(), artifact, seed=stable_seed(master, name), **params,
+            )
+            child["source_uid"] = ex["uid"]
+            child["view"] = name
+            child["uid"] = f"{ex['uid']}__{name}"
+            expanded.append(child)
+    ds.data = expanded
     n_ok, rows = _run_generate(editor, vlm, ds, max_new_tokens, norm_answer)
-    by_uid = {ex["uid"]: ex.get("spurious_draw") for ex in ds.data}
+    by_uid = {ex["uid"]: ex for ex in ds.data}
     for row in rows:
-        row["draw"] = by_uid.get(row["uid"])
+        ex = by_uid[row["uid"]]
+        row["view"] = ex["view"]
+        row["source_uid"] = ex["source_uid"]
     return n_ok, rows
 
 

@@ -2,7 +2,7 @@
 """Quick scaler ablation: p=10, 1 draw.
 
 The VLM loads once. For each scaler the codebook is rebuilt and reliability,
-text generality, and strong image generality are scored. A metric already on
+text generality, and image generality are scored. A metric already on
 disk is kept. Results land under
 results/gt_edit/scaler_ablation/{model}/s{scaler}/.
 
@@ -150,7 +150,7 @@ def run(model_short: str, scalers: list[float]):
         if "image_generality" in missing:
             n_ok, rows = perturb.eval.eval_image(
                 editor, vlm, queries, seed=SEED, user=S.USER, model_short=model_short,
-                strong=True, **common,
+                **common,
             )
             _write(out, "image_generality", model_short, annot, n_ok, rows)
 
@@ -164,7 +164,7 @@ def run(model_short: str, scalers: list[float]):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Scaler ablation: p=10, 1 draw, strong image generality.")
+    ap = argparse.ArgumentParser(description="Scaler ablation: p=10, 1 draw, image generality.")
     ap.add_argument("--model", required=True, choices=list(S.MODELS))
     ap.add_argument("--lang-scalers", nargs="+", type=float, default=[0, 1, 3, 5, 7],
                     help="Scaler values to test (default: 0 1 3 5 7).")

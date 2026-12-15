@@ -120,29 +120,34 @@ def split_longitudinal(
     return edit_set, locality, ood_generality, ood_locality
 
 
-# ── Split: stratified by corrected label ─────────────────────────────────
+# ── Split: stratified-temporal by corrected label ────────────────────────
 
 def split_stratified(
     edits: list[dict],
     non_edits: list[dict],
     p: float,
     seed: int = 42,
-) -> tuple[list[dict], list[dict], list[dict]]:
-    """Label-stratified split (no temporal dependency).
+) -> tuple[list[dict], list[dict], list[dict], list[dict]]:
+    """Stratified-temporal split: first p% per corrected-label stratum.
+
+    Within each label group the edits are already sorted by annotation order,
+    so taking the first ``quota`` items preserves temporal ordering while
+    ensuring every label class is represented proportionally.
 
     Parameters
     ----------
-    edits, non_edits : annotation lists.
+    edits, non_edits : annotation lists sorted by annotation order.
     p : float
         Percentage (1–100) of edits per corrected-label stratum to use.
     seed : int
-        Random seed for within-group sampling.
+        Unused (kept for API compat); no randomness needed.
 
     Returns
     -------
-    edit_set : p% of edits, stratified by corrected label
-    generality : remaining edits (OOD generality)
-    locality : all non-edits
+    edit_set : first p% of edits per stratum → codebook
+    locality : non-edits whose ``idx`` ≤ last edit_set idx → in-distribution locality
+    ood_generality : remaining edits → OOD generality evaluation
+    ood_locality : remaining non-edits → OOD locality evaluation
     """
     groups: dict[str, list[int]] = {}
     for i, row in enumerate(edits):
@@ -152,17 +157,25 @@ def split_stratified(
     k = edit_count(len(edits), p)
     quota = proportional_quotas(groups, k)
 
-    rng = random.Random(seed)
     picked: set[int] = set()
     for label in sorted(groups):
-        picked.update(rng.sample(groups[label], quota[label]))
+        # Take the first quota[label] items (temporal order within stratum)
+        picked.update(groups[label][: quota[label]])
 
     edit_set = [project(edits[i], "edit") for i in range(len(edits)) if i in picked]
-    generality = [project(edits[i], "ood") for i in range(len(edits)) if i not in picked]
-    locality = [project(row, "locality") for row in non_edits]
+    ood_generality = [project(edits[i], "ood") for i in range(len(edits)) if i not in picked]
 
-    _log_split("stratified", p, edits, edit_set, generality)
-    return edit_set, generality, locality
+    # Split non-edits at the temporal boundary of the edit set
+    if picked:
+        max_edit_idx = max(edits[i]["idx"] for i in picked)
+        locality = [project(r, "locality") for r in non_edits if r["idx"] <= max_edit_idx]
+        ood_locality = [project(r, "locality") for r in non_edits if r["idx"] > max_edit_idx]
+    else:
+        locality = [project(r, "locality") for r in non_edits]
+        ood_locality = []
+
+    _log_split("stratified", p, edits, edit_set, ood_generality)
+    return edit_set, locality, ood_generality, ood_locality
 
 
 # ── Logging ──────────────────────────────────────────────────────────────

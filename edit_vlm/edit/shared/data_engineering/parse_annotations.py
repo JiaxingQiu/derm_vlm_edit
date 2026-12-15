@@ -105,8 +105,10 @@ def load_records(csv_path=None) -> List[AnnotationRecord]:
     raw = pd.read_csv(path)
     raw = raw[raw["marked_complete"].astype(str) == "True"].copy()
 
-    resolved = [_EX.physician_top1(row) for row in raw.to_dict("records")]
+    rows_as_dicts = raw.to_dict("records")
+    resolved = [_EX.physician_top1(row) for row in rows_as_dicts]
     raw["_phys_top1"] = [text for text, _, _ in resolved]
+    raw["_top_slot"] = [slot for _, slot, _ in resolved]
     raw["_edit_type"] = [kind for _, _, kind in resolved]
 
     records: List[AnnotationRecord] = []
@@ -114,6 +116,11 @@ def load_records(csv_path=None) -> List[AnnotationRecord]:
         d1_label = _EX._blank(row.get("diag_1_label"))
         d1_corr = _EX._blank(row.get("diag_1_correct_differential"))
         edit_type = row["_edit_type"]
+        top_slot = int(row["_top_slot"])
+
+        # Use reasoning from the promoted slot (not always slot 1)
+        reasoning_col = f"reasoning_{top_slot}"
+        reasoning_raw = str(row.get(reasoning_col, ""))
 
         records.append(
             AnnotationRecord(
@@ -128,7 +135,7 @@ def load_records(csv_path=None) -> List[AnnotationRecord]:
                 diag_1_label=d1_label,
                 human_top1_raw=d1_corr,
                 is_top1_error=(d1_label == "incorrect"),
-                reasoning_lines=_parse_reasoning(str(row.get("reasoning_1", ""))),
+                reasoning_lines=_parse_reasoning(reasoning_raw),
                 diagnosis_order=_EX._blank(row.get("diagnosis_order")),
                 other_feedback=_EX._blank(row.get("other_feedback")),
             )

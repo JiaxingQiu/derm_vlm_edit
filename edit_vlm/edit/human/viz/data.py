@@ -31,19 +31,19 @@ import settings as S
 
 # Fixed category orderings (top → bottom on the Y-axis)
 CATEGORY_ORDER = {
-    "y_mid": list(CANON_Y_MID),          # Melanocytic, BCC, Squamous, Benign keratosis, Other
+    "y_mid": list(CANON_Y_MID),          # derived from CANON_Y_MID in normalize_dx
     "y16": list(CANON_Y16),
     "y3": list(CANON_Y3),
 }
 
-# Colors per ymid category
-YMID_COLORS = {
-    "Melanocytic": "#1f77b4",
-    "BCC": "#ff7f0e",
-    "Squamous neoplasia": "#2ca02c",
-    "Benign keratosis": "#d62728",
-    "Other": "#9467bd",
-}
+# Colors per ymid category — auto-resolved from CANON_Y_MID so adding or
+# renaming classes in normalize_dx.py requires no change here.
+_TAB10 = [
+    "#1f77b4", "#ff7f0e", "#2ca02c", "#d62728", "#9467bd",
+    "#8c564b", "#e377c2", "#7f7f7f", "#bcbd22", "#17becf",
+]
+YMID_COLORS = {label: _TAB10[i % len(_TAB10)]
+               for i, label in enumerate(CANON_Y_MID)}
 
 # Extend to y16 by inheriting from ymid parent
 Y16_COLORS = {y16: YMID_COLORS.get(Y16_TO_Y_MID.get(y16, "Other"), "#888")

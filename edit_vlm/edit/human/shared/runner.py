@@ -127,13 +127,13 @@ def run_draw_loop(
             if split == "longitudinal":
                 edit_set, locality, ood_generality, ood_locality = \
                     split_longitudinal(edits, non_edits, p)
-                ood_rows = ood_generality + ood_locality
             elif split == "stratified":
-                edit_set, ood_generality, locality = \
+                edit_set, locality, ood_generality, ood_locality = \
                     split_stratified(edits, non_edits, p, seed)
-                ood_rows = ood_generality
             else:
                 raise ValueError(f"unknown split: {split!r}")
+
+            ood_rows = ood_generality + ood_locality
 
             meta = {
                 "scope": scope,

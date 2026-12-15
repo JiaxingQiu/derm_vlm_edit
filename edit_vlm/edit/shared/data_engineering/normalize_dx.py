@@ -65,11 +65,12 @@ Y16_TO_Y3 = {
 assert set(Y16_TO_Y3) == set(CANON_Y16)
 assert set(Y16_TO_Y3.values()) <= set(CANON_Y3)
 
-# 5-class morphological grouping of y16. See README.md in this directory.
-# y_mid is dermoscopic lineage, not malignancy: Melanocytic spans benign nevi
-# and melanoma, and Other spans benign, malignant, and non-neoplastic y16 labels.
+# 6-class clinically meaningful grouping of y16. See README.md in this directory.
+# Melanoma is separated from benign melanocytic lesions because it is the
+# highest-stakes malignancy and should not be masked by a benign-majority bucket.
 CANON_Y_MID = (
-    "Melanocytic",
+    "Melanoma",
+    "Melanocytic benign",
     "BCC",
     "Squamous neoplasia",
     "Benign keratosis",
@@ -80,10 +81,10 @@ Y16_TO_Y_MID = {
     "Squamous Cell Carcinoma": "Squamous neoplasia",
     "Squamous Cell Carcinoma In Situ": "Squamous neoplasia",
     "Actinic Keratosis": "Squamous neoplasia",
-    "Melanoma": "Melanocytic",
-    "Melanocytic Nevus": "Melanocytic",
-    "Melanocytic Lesion": "Melanocytic",
-    "Melanocytic Tumor": "Melanocytic",
+    "Melanoma": "Melanoma",
+    "Melanocytic Nevus": "Melanocytic benign",
+    "Melanocytic Lesion": "Melanocytic benign",
+    "Melanocytic Tumor": "Melanocytic benign",
     "Seborrheic Keratosis": "Benign keratosis",
     "Other Benign": "Other",
     "Dermatofibroma": "Other",

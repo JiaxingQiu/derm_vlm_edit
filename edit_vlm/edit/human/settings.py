@@ -51,8 +51,8 @@ LABEL_RESOLUTIONS = ("y16", "y_mid", "y3")
 DEFAULT_LABEL_RESOLUTION = "y_mid"
 
 # ── Split strategies ─────────────────────────────────────────────────────
-SPLIT_STRATEGIES = ("longitudinal", "stratified")
-DEFAULT_SPLIT = "longitudinal"
+SPLIT_STRATEGIES = ("stratified", "longitudinal")
+DEFAULT_SPLIT = "stratified"
 
 # ── Retrieval / encoder defaults (same as GT for comparability) ──────────
 RETRIEVAL_IMAGE = "dscope"

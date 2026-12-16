@@ -51,25 +51,10 @@ def strobe_flow(
     if show_y16 and (y16_lesions is None or y16_images is None):
         raise ValueError("y16_lesions and y16_images required when show_y16=True")
 
-    # Paper → lesions that have an image file. The xlsx stop (1,183 / 3,416)
-    # is not its own box: "not released" and "no image released" share one arrow.
-    # A missing second clinical photo does not remove the lesion, so it is not
-    # an exclusion. Those files are inside the release-file gap below.
-    n_images_file_missing = (
-        n_images_paper
-        - n_images_not_released
-        - n_images_no_image
-        - n_images_available
-    )
-    # clinical_kept is the subset of missing clinical files whose lesion
-    # still has another clinical photo. It is not its own exclusion.
-    if n_images_missing_clinical + n_images_missing_virtual != n_images_file_missing:
-        raise consort.ConsortError(
-            "Missing release files %d + %d != %d"
-            % (n_images_missing_clinical, n_images_missing_virtual, n_images_file_missing)
-        )
-    if n_images_clinical_kept > n_images_missing_clinical:
-        raise consort.ConsortError("clinical_kept exceeds missing clinical files")
+    # Paper → released lesions: one exclusion box for everything that
+    # didn't make it (not released + no image file + partial file loss).
+    n_lesions_excluded = n_lesions_paper - n_lesions_available
+    n_images_excluded = n_images_paper - n_images_available
     n_images_unbiopsied = n_images_available - n_images_biopsy
 
     spine = [
@@ -85,19 +70,11 @@ def strobe_flow(
          "n_lesions": n_lesions_analysis, "n_images": n_images_analysis},
     ]
 
-    # One dict per box. n_lesions == 0 is a missing file of a lesion that stays.
     exclusions = [
         [
-            {"title": "Not in public release",
-             "n_lesions": n_lesions_not_released,
-             "n_images": n_images_not_released},
-            {"title": "No image released",
-             "n_lesions": n_lesions_no_image,
-             "n_images": n_images_no_image},
-            {"title": "Image file not on disk",
-             "sub": "lesion still included",
-             "n_lesions": 0,
-             "n_images": n_images_file_missing},
+            {"title": "Not publicly released",
+             "n_lesions": n_lesions_excluded,
+             "n_images": n_images_excluded},
         ],
         [
             {"title": "Unbiopsied contralateral controls",

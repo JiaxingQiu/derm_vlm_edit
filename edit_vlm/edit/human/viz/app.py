@@ -75,6 +75,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
 <div class="plot-box"><div id="rank1" style="width:100%"></div></div>
 <div class="plot-box"><div id="rank2" style="width:100%"></div></div>
 <div class="plot-box"><div id="rank3" style="width:100%"></div></div>
+<div class="plot-box"><div id="time" style="width:100%"></div></div>
 <div id="hover-info"><img id="hover-img"><div class="info-text" id="hover-text"></div></div>
 <script>
 const $ = id => document.getElementById(id);
@@ -99,9 +100,8 @@ async function loadPlot() {
     $('status').textContent = data.status;
     $('summary').innerHTML = data.summary_html;
     window._thumbs = data.thumbs || {};
-    for (const k of ['rank1','rank2','rank3']) {
-      const layout = Object.assign({}, data[k].layout, {xaxis: Object.assign({}, data[k].layout.xaxis, {range: [0, 100]})});
-      Plotly.react(k, data[k].data, layout, {responsive: true});
+    for (const k of ['rank1','rank2','rank3','time']) {
+      Plotly.react(k, data[k].data, data[k].layout, {responsive: true});
     }
     attachThumbHover();
   } catch(e) {
@@ -226,6 +226,13 @@ def api_load(body: dict):
             title=f"{label} — {title_base} ({len(trans)} edits)",
             rank_num=rank + 1,
         )
+
+    times = D.review_times(annotator, model_annot)
+    rank_figs["time"] = P.review_time_line(
+        times,
+        n_annotations=n_total,
+        title=f"Time per review — {short_ann} · {model_display}",
+    )
 
     n_edits = len(edits)
 

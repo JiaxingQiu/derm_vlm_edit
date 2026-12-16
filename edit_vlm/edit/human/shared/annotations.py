@@ -13,12 +13,15 @@ _SHARED_ROOT = Path(__file__).resolve().parent     # edit_vlm/edit/human/shared/
 _HUMAN_ROOT = _SHARED_ROOT.parent                  # edit_vlm/edit/human/
 _EDITING = _HUMAN_ROOT.parent                      # edit_vlm/edit/
 
-for _entry in (_EDITING / "shared",):
+_TEXT_NORM = _EDITING.parent.parent / "data_norm" / "text_norm"
+for _entry in (_EDITING / "shared", _TEXT_NORM):
     _p = str(_entry)
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
 import config as C
+import extract as _EX
+import reviews as _RV
 from data_engineering.normalize_dx import (
     normalize as normalize_dx,
     Y16_TO_Y_MID,
@@ -114,7 +117,9 @@ def load_annotations(
 ) -> tuple[list[dict], list[dict]]:
     """All annotations for one (annotator, model), split into edits and non-edits.
 
-    Both lists preserve the original annotation order (sample index).
+    ``idx`` is the review's position in ``updated_at`` order. Both lists are
+    sorted by ``idx``. The human rationale is the rank-1 reasoning from
+    ``reviews.rank``.
 
     Parameters
     ----------
@@ -129,20 +134,46 @@ def load_annotations(
     -------
     edits, non_edits : lists of row dicts, each sorted by ``idx``.
     """
-    all_records = load_records()
-    recs = filter_records(
-        all_records,
-        user=annotator,
-        model=model,
-        require_complete=C.REQUIRE_MARKED_COMPLETE,
-        top1_errors_only=False,
-        require_correction=False,
+    df = _EX.load_annotations(users=[annotator], models=[model])
+    reviews = sorted(
+        _RV.load_reviews(df.to_dict("records")),
+        key=lambda review: review.review_seq,
     )
 
     edits, non_edits = [], []
-    for i, rec in enumerate(recs):
-        row = record_to_row(rec, idx=i, resolution=resolution)
-        if row["is_edit"]:
+    for review in reviews:
+        pair = _RV.rank(review, 1)
+        model_text = pair["model_dx"]
+        human_text = pair["human_dx"]
+        md = normalize_dx(model_text) if model_text else None
+        nd = normalize_dx(human_text) if human_text else None
+        model_y16 = md.y16 if md else None
+        human_y16 = nd.y16 if nd else None
+        model_label = label_at_resolution(model_y16, resolution) if model_y16 else None
+        human_label = label_at_resolution(human_y16, resolution) if human_y16 else None
+        is_edit = (
+            pair["edit_type"] != "unchanged"
+            and human_label is not None
+            and model_label is not None
+            and human_label != model_label
+        )
+        row = {
+            "idx": review.review_seq,
+            "login_id": review.login_id,
+            "case_id": review.case_id,
+            "model": review.model,
+            "model_top1": model_text,
+            "model_top1_y16": model_y16,
+            "model_top1_label": model_label,
+            "human_top1_raw": human_text,
+            "human_top1_y16": human_y16,
+            "human_top1_label": human_label,
+            "is_edit": is_edit,
+            "reasoning": pair["human_reasoning"],
+            "image": str(C.image_path_for(review.case_id)),
+            "marked_complete": True,
+        }
+        if is_edit:
             edits.append(row)
         else:
             non_edits.append(row)

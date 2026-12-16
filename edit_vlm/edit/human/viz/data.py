@@ -23,14 +23,13 @@ for _p in (_HUMAN / "shared", _HUMAN, _EDITING / "shared", _TEXT_NORM):
     if _s not in sys.path:
         sys.path.insert(0, _s)
 
-import json as _json
-
 from annotations import load_annotations, label_at_resolution
 from data_engineering.normalize_dx import (
     CANON_Y_MID, CANON_Y16, CANON_Y3, Y16_TO_Y_MID,
     normalize as normalize_dx,
 )
 import extract as _EX
+import reviews as _RV
 import config as _C
 import settings as S
 
@@ -175,55 +174,30 @@ def edit_rate(all_rows: list[dict], window: int = 10):
     return indices, rates
 
 
-def _parse_reasoning(raw: str) -> tuple[str, str]:
-    """Extract (model_reasoning, human_reasoning) from a reasoning_N JSON column."""
-    if not raw or not raw.strip():
-        return "", ""
-    try:
-        lines = _json.loads(raw)
-    except (ValueError, TypeError):
-        return "", ""
-    originals, editeds = [], []
-    for ln in lines:
-        orig = (ln.get("original") or "").strip()
-        edit = (ln.get("edited") or "").strip()
-        if edit.lower() == "deleted":
-            edit = ""
-        if orig and orig.lower() != "deleted":
-            if not orig.endswith("."):
-                orig += "."
-            originals.append(orig)
-        if edit:
-            if not edit.endswith("."):
-                edit += "."
-            editeds.append(edit)
-    return " ".join(originals), " ".join(editeds)
-
-
 def load_all_ranks(annotator: str, model: str, resolution: str) -> list[list[dict]]:
     """Load transitions for all 3 differential ranks.
 
     Returns [rank1_transitions, rank2_transitions, rank3_transitions].
     Each is a list of transition dicts (same schema as ``transitions()``).
     Only rows where the label *changed* at the given resolution are included.
+    ``annotation_index`` is the review's position in ``updated_at`` order.
     """
     df = _EX.load_annotations(users=[annotator], models=[model])
     if df.empty:
         return [[], [], []]
 
+    reviews = sorted(
+        _RV.load_reviews(df.to_dict("records")),
+        key=lambda review: review.review_seq,
+    )
     all_trans = [[], [], []]
     edit_counters = [0, 0, 0]
 
-    for idx, (_, row) in enumerate(df.iterrows()):
-        order = _EX._order(row["diagnosis_order"])
-
-        for rank in range(3):  # 0, 1, 2
-            # Model's original at this rank
-            model_slot = rank + 1
-            model_text = _EX._blank(row.get(f"diag_{model_slot}_name"))
-            # Physician's choice at this rank (after reorder + replacement)
-            phys_slot = order[rank] if rank < len(order) else rank + 1
-            phys_text = _EX.slot_text(row, phys_slot)
+    for review in reviews:
+        for rank_i in range(3):
+            pair = _RV.rank(review, rank_i + 1)
+            model_text = pair["model_dx"]
+            phys_text = pair["human_dx"]
 
             md = normalize_dx(model_text) if model_text else None
             pd_ = normalize_dx(phys_text) if phys_text else None
@@ -241,28 +215,44 @@ def load_all_ranks(annotator: str, model: str, resolution: str) -> list[list[dic
             )
 
             if is_edit:
-                cid = _EX._blank(row.get("case_id"))
-                # Model reasoning: original lines from the model's slot
-                model_reason_raw = str(row.get(f"reasoning_{model_slot}", ""))
-                model_reason, _ = _parse_reasoning(model_reason_raw)
-                # Human reasoning: edited lines from the physician's chosen slot
-                human_reason_raw = str(row.get(f"reasoning_{phys_slot}", ""))
-                _, human_reason = _parse_reasoning(human_reason_raw)
-                all_trans[rank].append({
-                    "edit_index": edit_counters[rank],
-                    "annotation_index": idx,
-                    "case_id": cid,
+                all_trans[rank_i].append({
+                    "edit_index": edit_counters[rank_i],
+                    "annotation_index": review.review_seq,
+                    "case_id": review.case_id,
                     "model_label": model_label,
                     "human_label": phys_label,
                     "model_top1": model_text,
                     "human_top1_raw": phys_text,
-                    "thumb": thumbnail_b64(cid),
-                    "model_reasoning": model_reason,
-                    "human_reasoning": human_reason,
+                    "thumb": thumbnail_b64(review.case_id),
+                    "model_reasoning": pair["model_reasoning"],
+                    "human_reasoning": pair["human_reasoning"],
                 })
-                edit_counters[rank] += 1
+                edit_counters[rank_i] += 1
 
     return all_trans
+
+
+def review_times(annotator: str, model: str) -> list[dict]:
+    """One point per review: review index and total time elapsed.
+
+    ``duration_seconds`` is the annotation export's ``total_duration_seconds``.
+    Ordered by ``review_seq``, the same x used by the arrow plots.
+    """
+    df = _EX.load_annotations(users=[annotator], models=[model])
+    if df.empty:
+        return []
+    reviews = sorted(
+        _RV.load_reviews(df.to_dict("records")),
+        key=lambda review: review.review_seq,
+    )
+    return [
+        {
+            "annotation_index": review.review_seq,
+            "duration_seconds": review.duration_seconds,
+            "case_id": review.case_id,
+        }
+        for review in reviews
+    ]
 
 
 def meta():

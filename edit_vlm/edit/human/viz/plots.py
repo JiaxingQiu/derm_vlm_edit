@@ -4,6 +4,9 @@ from __future__ import annotations
 
 from typing import Optional
 
+# Axis starts at 0. Review numbers are 1-based, so the first review sits at 1.
+REVIEW_X_RANGE = [0, 102]
+
 
 def arrow_timeline(
     transitions: list[dict],
@@ -41,7 +44,7 @@ def arrow_timeline(
         xs, ys_src, ys_tgt = [], [], []
         hovers, thumbs = [], []
         for t in items:
-            x = t[x_field]
+            x = t[x_field] + 1
             y_src = cat_to_y.get(t["model_label"])
             y_tgt = cat_to_y.get(t["human_label"])
             if y_src is None or y_tgt is None:
@@ -124,14 +127,15 @@ def arrow_timeline(
             "hoverinfo": "skip",
         })
 
+    n_cats = len(categories)
+
     # Grey background for the unannotated region (n_annotations .. 100)
     shapes = []
     if n_annotations < 100:
-        n_cats = len(categories)
         shapes.append({
             "type": "rect",
-            "xref": "x", "x0": n_annotations, "x1": 100,
-            "yref": "y", "y0": -0.5, "y1": n_cats - 0.5,
+            "xref": "x", "x0": n_annotations + 1, "x1": 101,
+            "yref": "y", "y0": -0.65, "y1": n_cats - 0.35,
             "fillcolor": "rgba(0,0,0,0.06)",
             "line": {"width": 0},
             "layer": "below",
@@ -150,11 +154,17 @@ def arrow_timeline(
 
     layout = {
         "title": {"text": title},
-        "xaxis": {"title": "Review index"},
+        "xaxis": {
+            "title": "Review index",
+            "range": list(REVIEW_X_RANGE),
+            "zeroline": False,
+        },
         "yaxis": {
-            "tickvals": list(range(len(categories))),
-            "ticktext": [""] * len(categories),
+            "tickvals": list(range(n_cats)),
+            "ticktext": [""] * n_cats,
             "title": "",
+            "range": [-0.65, n_cats - 0.35],
+            "zeroline": False,
             "gridwidth": 1,
             "gridcolor": "#eee",
         },
@@ -167,6 +177,64 @@ def arrow_timeline(
         "margin": {"l": 160, "r": 30, "t": 50, "b": 60},
     }
 
+    return {"data": traces, "layout": layout}
+
+
+def review_time_line(
+    points: list[dict],
+    *,
+    n_annotations: int = 100,
+    title: str = "",
+) -> dict:
+    """Line of total time elapsed on each review, against review index."""
+    xs = [p["annotation_index"] + 1 for p in points]
+    ys = [p["duration_seconds"] for p in points]
+    hover = [
+        f"Review #{p['annotation_index'] + 1}<br>"
+        f"{p['case_id']}<br>"
+        f"{p['duration_seconds']:.1f} s"
+        for p in points
+    ]
+    traces = [{
+        "type": "scatter",
+        "x": xs,
+        "y": ys,
+        "mode": "lines+markers",
+        "line": {"color": "#555", "width": 1.5},
+        "marker": {"size": 5, "color": "#555"},
+        "name": "Time elapsed",
+        "text": hover,
+        "hovertemplate": "%{text}<extra></extra>",
+    }]
+    shapes = []
+    if n_annotations < 100:
+        shapes.append({
+            "type": "rect",
+            "xref": "x", "x0": n_annotations + 1, "x1": 101,
+            "yref": "paper", "y0": 0, "y1": 1,
+            "fillcolor": "rgba(0,0,0,0.06)",
+            "line": {"width": 0},
+            "layer": "below",
+        })
+    layout = {
+        "title": {"text": title},
+        "xaxis": {
+            "title": "Review index",
+            "range": list(REVIEW_X_RANGE),
+            "zeroline": False,
+        },
+        "yaxis": {
+            "title": "Time elapsed (s)",
+            "rangemode": "tozero",
+            "gridcolor": "#eee",
+        },
+        "shapes": shapes,
+        "hovermode": "closest",
+        "plot_bgcolor": "#fff",
+        "showlegend": False,
+        "height": 260,
+        "margin": {"l": 160, "r": 30, "t": 50, "b": 60},
+    }
     return {"data": traces, "layout": layout}
 
 

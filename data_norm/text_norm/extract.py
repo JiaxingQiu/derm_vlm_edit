@@ -18,9 +18,12 @@ from pathlib import Path
 import pandas as pd
 
 HERE = Path(__file__).resolve().parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parents[1] / "edit_vlm" / "edit" / "shared"))
 
 import config as C  # noqa: E402
+from reviews import _blank, _order, parse_review, rank  # noqa: E402
 
 ANNOTATIONS_CSV = C.ANNOTATIONS_CSV
 INCLUDE_USERS = C.DERM_EDIT_ROOT / "data" / "include_users.json"
@@ -30,47 +33,15 @@ SHORT_NAME = {user["login_id"]: user["name"].split()[0].rstrip(",") for user in 
 MODELS = ("DermatoLlama", "GPT-5.3", "MedGemma")
 
 
-def _blank(value) -> str:
-    if value is None or (isinstance(value, float) and pd.isna(value)):
-        return ""
-    text = str(value).strip()
-    return "" if text.lower() == "nan" else text
-
-
-def _order(value) -> list[int]:
-    try:
-        order = json.loads(value) if isinstance(value, str) and value.strip() else [1, 2, 3]
-    except json.JSONDecodeError:
-        return [1, 2, 3]
-    if (isinstance(order, list) and len(order) >= 3
-            and all(slot in (1, 2, 3) for slot in order[:3])):
-        return [int(slot) for slot in order[:3]]
-    return [1, 2, 3]
-
-
 def slot_text(row, slot: int) -> str:
     """Final text in one slot: the correction if the physician replaced it."""
-    correction = _blank(row[f"diag_{slot}_correct_differential"])
-    name = _blank(row[f"diag_{slot}_name"])
-    if _blank(row[f"diag_{slot}_label"]) == "incorrect" and correction:
-        return correction
-    return name
+    return parse_review(row).slots[int(slot) - 1].human_dx
 
 
 def physician_top1(row) -> tuple[str, int, str]:
     """Return (text, slot ranked first, edit type)."""
-    top = _order(row["diagnosis_order"])[0]
-    text = slot_text(row, top)
-    replaced = text != _blank(row[f"diag_{top}_name"])
-    if top != 1 and replaced:
-        kind = "reordered_and_replaced"
-    elif top != 1:
-        kind = "reordered"
-    elif replaced:
-        kind = "replaced"
-    else:
-        kind = "unchanged"
-    return text, top, kind
+    resolved = rank(parse_review(row), 1)
+    return resolved["human_dx"], resolved["human_slot"], resolved["edit_type"]
 
 
 def load_annotations(path: Path = ANNOTATIONS_CSV, users=ANNOTATORS, models=MODELS) -> pd.DataFrame:

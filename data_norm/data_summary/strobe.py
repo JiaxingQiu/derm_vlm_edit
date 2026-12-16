@@ -61,7 +61,7 @@ def strobe_flow(
         {"title": "MIDAS dataset",
          "desc": "Chiou et al., NEJM AI 2025",
          "n_lesions": n_lesions_paper, "n_images": n_images_paper},
-        {"title": "Publicly released lesions",
+        {"title": "Publicly released",
          "n_lesions": n_lesions_available, "n_images": n_images_available},
         {"title": "Biopsy-confirmed diagnoses",
          "n_lesions": n_lesions_biopsy, "n_images": n_images_biopsy},
@@ -72,22 +72,20 @@ def strobe_flow(
 
     exclusions = [
         [
-            {"title": "Not publicly released",
+            {"title": "Excluded: not publicly released",
              "n_lesions": n_lesions_excluded,
              "n_images": n_images_excluded},
         ],
         [
-            {"title": "Unbiopsied contralateral controls",
-             "sub": "no histopathology",
+            {"title": "Excluded: no histopathology available",
              "n_lesions": n_lesions_available - n_lesions_biopsy,
              "n_images": n_images_unbiopsied},
         ],
         [
-            {"title": "No clinical photo left",
-             "sub": "dermoscopy file only",
+            {"title": "Excluded: dermoscopy but missing clinical photo",
              "n_lesions": n_lesions_dscope_only,
              "n_images": n_images_dscope_only},
-            {"title": "No dermoscopy image",
+            {"title": "Excluded: clinical photo but missing dermoscopy",
              "n_lesions": n_lesions_clinical_only,
              "n_images": n_images_clinical_only},
         ],
@@ -111,10 +109,10 @@ def strobe_flow(
         raise consort.ConsortError("Lesion counts do not reconcile: %s" % problems)
 
     # ── Layout ────────────────────────────────────────────────────────
-    width = 10.5
+    width = 7.5
     line_h = 0.030
-    pad = 0.016
-    box_gap = 0.012
+    pad = 0.010
+    box_gap = 0.008
 
     def _nrows(box):
         rows = 2  # title + count
@@ -122,22 +120,22 @@ def strobe_flow(
             rows += 1
         return rows
 
-    spine_rows = [3 + (1 if "desc" in s else 0) for s in spine]
+    spine_rows = [2 + (1 if "desc" in s else 0) for s in spine]
     spine_h = [r * line_h + 2 * pad for r in spine_rows]
     gap_h = []
     for group in exclusions:
         h = sum(_nrows(b) * line_h + 2 * pad for b in group)
         h += box_gap * (len(group) - 1)
-        gap_h.append(h + 0.02)
+        gap_h.append(h + 0.014)
 
     raw_total = sum(spine_h) + sum(gap_h)
     scale = 1.0 / raw_total
     spine_h = [h * scale for h in spine_h]
     gap_h = [h * scale for h in gap_h]
 
-    title_h = 0.55
-    y16_h = 4.2 if show_y16 else 0.0
-    base_h = 16.0
+    title_h = 0.40
+    y16_h = 3.6 if show_y16 else 0.0
+    base_h = 9.0
     total_h = title_h + base_h + y16_h
 
     fig = plt.figure(figsize=(width, total_h), dpi=200)
@@ -151,12 +149,12 @@ def strobe_flow(
     ax.axis("off")
 
     x_spine = 0.24
-    box_w = 0.42
+    box_w = 0.38
     x_exc = 0.50
-    exc_w = 0.46
-    fs = 12.0
-    fs_exc = 11.0
-    fs_img = 10.5
+    exc_w = 0.42
+    fs = 10.0
+    fs_exc = 9.0
+    fs_img = 9.0
 
     y = 1.0
     for i, s in enumerate(spine):
@@ -167,7 +165,8 @@ def strobe_flow(
         lines = [s["title"]]
         if "desc" in s:
             lines.append(s["desc"])
-        cy = bot + h / 2 + 0.010 * scale
+        count_line = f"(lesions = {s['n_lesions']:,}, images = {s['n_images']:,})"
+        cy = bot + h / 2 + 0.008 * scale
         ax.text(
             x_spine, cy, "\n".join(lines),
             ha="center", va="center", fontsize=fs,
@@ -175,14 +174,8 @@ def strobe_flow(
         )
         count_y = cy - 0.018 * scale * len(lines)
         ax.text(
-            x_spine, count_y, f"(n = {s['n_lesions']:,})",
-            ha="center", va="center", fontsize=fs, color=_INK, zorder=6,
-        )
-        ax.text(
-            x_spine, count_y - 0.014 * scale,
-            f"({s['n_images']:,} images)",
-            ha="center", va="center", fontsize=fs_img,
-            color=_MUTE, style="italic", zorder=6,
+            x_spine, count_y, count_line,
+            ha="center", va="center", fontsize=fs_img, color=_INK, zorder=6,
         )
 
         y = bot
@@ -212,10 +205,7 @@ def strobe_flow(
                 zorder=4,
             )
 
-            if b["n_lesions"] > 0:
-                count = f"(n = {b['n_lesions']:,}, images = {b['n_images']:,})"
-            else:
-                count = f"(images = {b['n_images']:,})"
+            count = f"(lesions = {b['n_lesions']:,}, images = {b['n_images']:,})"
             text_lines = [b["title"]]
             if b.get("sub"):
                 text_lines.append(b["sub"])
@@ -240,7 +230,7 @@ def strobe_flow(
         0.24, 1.0 - 0.008,
         "STROBE Inclusion / Exclusion Flow of Lesions",
         ha="center", va="top",
-        fontsize=16, fontweight="bold", fontfamily="sans-serif", color=_INK,
+        fontsize=12, fontweight="bold", fontfamily="sans-serif", color=_INK,
     )
 
     if show_y16:

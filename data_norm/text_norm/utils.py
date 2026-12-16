@@ -4,7 +4,7 @@ The physician's top-1 is resolved by extract.py: the slot ranked first in
 `diagnosis_order`, after any replacement written in that slot.
 
 Strict:  rule-based y16 equals pathology y16.
-Lenient: same, except a free text already judged by GPT-4o as a reasonable
+Lenient: same, except a free text already judged by GPT-5.4 as a reasonable
          name for the pathology class also counts. Exact matches stay correct.
          Texts that have not been judged are not promoted.
 """
@@ -19,7 +19,7 @@ import pandas as pd
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-sys.path.insert(0, str(HERE.parents[1] / "edit_vlm" / "edit" / "shared"))
+sys.path.insert(0, str(HERE.parents[2] / "edit_vlm" / "edit" / "shared"))
 
 import config as C  # noqa: E402
 from data_engineering.normalize_dx import normalize, to_y3, to_y_mid  # noqa: E402
@@ -101,7 +101,7 @@ def load_cases_y3() -> pd.DataFrame:
 
     Free text still goes through the y16 rules, then Y16_TO_Y3. A review is
     dropped when y3 conflicts, the model top-1 has no y3, or a changed top-1
-    has no y3. Lenient keeps a strict y3 match and also a saved GPT-4o y16
+    has no y3. Lenient keeps a strict y3 match and also a saved GPT-5.4 y16
     judgment that the free text names the pathology class. Top-3 is the y3 of
     any slot, with no extra judgment.
     """
@@ -152,7 +152,7 @@ def load_cases_y_mid() -> pd.DataFrame:
     Free text still goes through the y16 rules, then Y16_TO_Y_MID. A review is
     dropped when the lesion's images disagree on y_mid, the model top-1 has no
     y_mid, or a changed top-1 has no y_mid. y16 labels that share a y_mid class
-    still score. Lenient keeps a strict y_mid match and also a saved GPT-4o y16
+    still score. Lenient keeps a strict y_mid match and also a saved GPT-5.4 y16
     judgment that the free text names the pathology class (that class shares
     y_mid with the gold label). Top-3 is the y_mid of any slot, with no extra judgment.
     """

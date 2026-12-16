@@ -18,12 +18,11 @@ from pathlib import Path
 import pandas as pd
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parents[1] / "edit_vlm" / "edit" / "shared"))
+sys.path.insert(0, str(HERE.parents[2] / "edit_vlm" / "edit" / "shared"))
 
 import config as C  # noqa: E402
 
-NEWEST = C.DERM_EDIT_ROOT / "data" / "annotations_export_11302026.csv"
-ANNOTATIONS_CSV = NEWEST if NEWEST.exists() else C.ANNOTATIONS_CSV
+ANNOTATIONS_CSV = C.ANNOTATIONS_CSV
 INCLUDE_USERS = C.DERM_EDIT_ROOT / "data" / "include_users.json"
 _INCLUDED = json.loads(INCLUDE_USERS.read_text())
 ANNOTATORS = tuple(user["login_id"] for user in _INCLUDED)

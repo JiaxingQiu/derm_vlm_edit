@@ -38,7 +38,7 @@ mkdir -p data
 tar -C data -I zstd -xf /path/to/data_share.tar.zst
 tar -C data -I zstd -xf /path/to/results.tar.zst
 ```
-- Download `annotation_experts.csv` from the same Google Drive and put it in `data/`.
+- Download `annotations_exports.csv` from the same Google Drive and put it in `data/`.
 
 **Internal UVA users** — symlink from the lab mirror instead:
 
@@ -48,7 +48,7 @@ mkdir -p data
 ln -sfn /standard/hartvigsen_lab/joyqiu/derm_vlms/data_share data/data_share
 ln -sfn /standard/hartvigsen_lab/joyqiu/derm_vlms/results    data/results
 ```
-- Download `annotation_experts.csv` from the same Google Drive and put it in `data/`.
+- Download `annotations_exports.csv` from the same Google Drive and put it in `data/`.
 
 
 ### Stage 1 — Normalize corrections (`eng/text_norm/`)

@@ -24,7 +24,7 @@ if str(_SHARED) not in sys.path:
 import config as C  # noqa: E402
 from data_engineering.normalize_dx import Y16_TO_Y_MID  # noqa: E402
 
-DATA_SHARE = C.MIDAS_DICT.resolve().parent
+DATA_SHARE = C.DATA_SHARE
 IMAGE_ROOT = C.IMAGE_ROOT
 MODES = ("dscope", "photo", "combined")
 META = (

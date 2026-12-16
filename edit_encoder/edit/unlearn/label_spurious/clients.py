@@ -7,6 +7,7 @@ pairs for few-shot prompting.
 from __future__ import annotations
 
 import base64
+import importlib.util
 import sys
 from io import BytesIO
 from pathlib import Path
@@ -14,12 +15,17 @@ from pathlib import Path
 from PIL import Image
 
 _REPO = Path(__file__).resolve().parents[4]
-_DERM_VLMS = _REPO.parent / "derm_vlms"
-if str(_DERM_VLMS) not in sys.path:
-    sys.path.insert(0, str(_DERM_VLMS))
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
+
+def _tokens():
+    """Repo-root ``tokens.py``, shared by every folder that calls a model API."""
+    path = _REPO / "tokens.py"
+    spec = importlib.util.spec_from_file_location("dermedit_tokens", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def _image_b64(image: Image.Image, max_side: int = 2048, quality: int = 90) -> str:
@@ -78,13 +84,13 @@ def _claude_content(image: Image.Image, prompt: str, examples: list[tuple[Image.
 # ---------------------------------------------------------------------------
 
 def gpt54_client():
-    from tokens import AZURE_GPT54_API_KEY, AZURE_GPT54_ENDPOINT
     from openai import AzureOpenAI
 
+    tokens = _tokens()
     return AzureOpenAI(
         api_version="2024-12-01-preview",
-        azure_endpoint=AZURE_GPT54_ENDPOINT,
-        api_key=AZURE_GPT54_API_KEY,
+        azure_endpoint=tokens.AZURE_GPT54_ENDPOINT,
+        api_key=tokens.AZURE_GPT54_API_KEY,
     )
 
 
@@ -92,10 +98,8 @@ def gpt54_query(
     client, image: Image.Image, system: str, prompt: str,
     max_tokens: int = 256, examples: list[tuple[Image.Image, str]] | None = None,
 ) -> str:
-    from tokens import AZURE_GPT54_DEPLOYMENT
-
     resp = client.chat.completions.create(
-        model=AZURE_GPT54_DEPLOYMENT,
+        model=_tokens().AZURE_GPT54_DEPLOYMENT,
         messages=[
             {"role": "system", "content": system},
             {"role": "user", "content": _gpt_content(image, prompt, examples)},
@@ -110,12 +114,12 @@ def gpt54_query(
 # ---------------------------------------------------------------------------
 
 def opus48_client():
-    from tokens import AZURE_ANTHROPIC_API_KEY, AZURE_ANTHROPIC_ENDPOINT
     from anthropic import AnthropicFoundry
 
+    tokens = _tokens()
     return AnthropicFoundry(
-        api_key=AZURE_ANTHROPIC_API_KEY,
-        base_url=AZURE_ANTHROPIC_ENDPOINT,
+        api_key=tokens.AZURE_ANTHROPIC_API_KEY,
+        base_url=tokens.AZURE_ANTHROPIC_ENDPOINT,
     )
 
 
@@ -123,10 +127,8 @@ def opus48_query(
     client, image: Image.Image, system: str, prompt: str,
     max_tokens: int = 256, examples: list[tuple[Image.Image, str]] | None = None,
 ) -> str:
-    from tokens import AZURE_CLAUDE_OPUS48_DEPLOYMENT
-
     msg = client.messages.create(
-        model=AZURE_CLAUDE_OPUS48_DEPLOYMENT,
+        model=_tokens().AZURE_CLAUDE_OPUS48_DEPLOYMENT,
         system=system,
         messages=[
             {"role": "user", "content": _claude_content(image, prompt, examples)},
@@ -141,13 +143,12 @@ def opus48_query(
 # ---------------------------------------------------------------------------
 
 def gpt53_client():
-    from tokens import AZURE_GPT53_API_KEY
     from openai import AzureOpenAI
 
     return AzureOpenAI(
         api_version="2024-12-01-preview",
         azure_endpoint="https://sa-qd-mlsj68kc-eastus2.cognitiveservices.azure.com/",
-        api_key=AZURE_GPT53_API_KEY,
+        api_key=_tokens().AZURE_GPT53_API_KEY,
     )
 
 

@@ -32,7 +32,7 @@ cell, or a partial redo is deleted again.
 
 ## Setup
 
-Place `tokens.py` with Azure keys in this folder (read only by VLM sections).
+Azure keys live in the repo-root `tokens.py` (gitignored). This folder reads that file.
 
 ## Output
 

@@ -10,29 +10,20 @@ import os
 from pathlib import Path
 
 # ---------------------------------------------------------------------------
-# Paths (resolved relative to the derm_vlm_edit repo so the symlinks are used)
+# data/ is the frozen handoff:
+#   data/data_share/          parquets + dictionary
+#   data/results/images/      prepared case images
+#   data/annotations_exports.csv
 # ---------------------------------------------------------------------------
-# derm_vlm_edit/
-#   data/                                           (folder of symlinks into the preserved repo)
-#     annotations_export.csv -> /scratch/jq2uw/derm_vlms/data/annotations_export.csv
-#     images                 -> /scratch/jq2uw/derm_vlms/results/images
-#     midas_share_dictionary.json -> /scratch/jq2uw/derm_vlms/data_share/midas_share_dictionary.json
-#   reasonedit/                                     (slim ReasonEdit: editor + VQA wrapper + 2 VLMs)
-#   edit_vlm/edit/shared/                                  (this config + data engineering)
-#   edit_vlm/eval/reliability/                              (reliability metric)
-#   editing/text_generality/                          (text generality metric)
-#   editing/image_generality/                         (image generality metric)
-#   results/                                          (saved runs, one folder per job)
-# NOTE: data/ symlinks target the absolute repo path, so no top-level
-#       `derm_vlms` / `reasonedit` symlink is required.
 SHARED_ROOT = Path(__file__).resolve().parent                      # edit_vlm/edit/shared/
 EDITING_ROOT = SHARED_ROOT.parent                                 # edit_vlm/edit/
 DERM_EDIT_ROOT = EDITING_ROOT.parent.parent                       # derm_vlm_edit/
 
-DATA_ROOT = DERM_EDIT_ROOT / "data"                              # symlinks into the preserved repo
-ANNOTATIONS_CSV = DATA_ROOT / "annotations_export_11302026.csv"
-IMAGE_ROOT = DATA_ROOT / "images"                                # {id}_combined.jpg, {id}_photo.jpg, {id}_dscope.jpg
-MIDAS_DICT = DATA_ROOT / "midas_share_dictionary.json"
+DATA_ROOT = DERM_EDIT_ROOT / "data"
+DATA_SHARE = DATA_ROOT / "data_share"
+MIDAS_DICT = DATA_SHARE / "midas_share_dictionary.json"
+IMAGE_ROOT = DATA_ROOT / "results" / "images"                     # {id}_combined.jpg, {id}_photo.jpg, {id}_dscope.jpg
+ANNOTATIONS_CSV = DATA_ROOT / "annotations_exports.csv"
 # OOD saved top-3 responses, next to the other shared inputs:
 #   medgemma_predictions_reason.csv
 #   dermato_llama_predictions_reason.csv

@@ -369,58 +369,66 @@ def _draw_breakdown_box(ax, title, lesion_dict, image_dict,
                         bx, by, bw, bh, fs):
     """Draw one green breakdown box with bold title and left-aligned rows."""
     _box(ax, bx, by, bw, bh, _BRK_FC, _BRK_EC, lw=0.8)
-    margin = 0.015
-    ax.text(bx + bw / 2, by + bh - margin, title,
+    pad = 0.012
+    ax.text(bx + bw / 2, by + bh - pad, title,
             ha="center", va="top", fontsize=fs + 0.5,
             fontweight="bold", linespacing=1.3, color=_INK, zorder=6)
     rows = _breakdown_rows(lesion_dict, image_dict)
-    ax.text(bx + margin, by + bh - margin - 0.06, rows,
-            ha="left", va="top", fontsize=fs,
+    ax.text(bx + pad, by + pad, rows,
+            ha="left", va="bottom", fontsize=fs,
             fontweight="normal", fontfamily="monospace",
             linespacing=1.25, color=_INK, zorder=6)
 
 
 def _add_breakdown(fig, flow_bot,
                    y16_l, y16_i, y3_l, y3_i, ymid_l, ymid_i):
-    """Three green boxes: y16 center-top, y3 left, y_mid right."""
+    """y16 below last spine box; y3 and y_mid to its right."""
     fs = 6.5
+    # Axes height ≈ 4.7 in; each 6.5pt row ≈ 0.11 in → ~0.023 in axes coords
+    row_h = 0.023
+    title_h = 0.030        # space for bold title
+    pad_v = 0.010          # top/bottom padding inside box
+
+    def _box_h(d):
+        return 2 * pad_v + title_h + len(d) * row_h
 
     ax = fig.add_axes([0.0, 0.01, 1.0, flow_bot - 0.02])
     ax.set_xlim(0, 1)
     ax.set_ylim(0, 1)
     ax.axis("off")
 
-    # ── y16 box (top-center) ──
-    bw = 0.40
-    bh = 0.48
-    bx = 0.5 - bw / 2
+    # ── y16 box (under spine, left) ──
+    bw = 0.38
+    bh = _box_h(y16_l)
+    bx = 0.24 - bw / 2
     by = 0.98 - bh
     _draw_breakdown_box(ax, "Dx granularity: 16 categories",
                         y16_l, y16_i, bx, by, bw, bh, fs)
 
-    # ── y3 box (bottom-left) ──
+    # ── derived boxes to the right of y16 ──
+    rx = bx + bw + 0.06
+    rw = 0.34
+    gap = 0.04
+
+    # ── y3 box (top-right) ──
     if y3_l and y3_i:
-        sw = 0.30
-        sh = 0.22
-        sx = 0.06
-        sy = 0.03
+        sh = _box_h(y3_l)
+        sy = by + bh - sh  # top-aligned with y16
         _draw_breakdown_box(ax, "Dx granularity: 3 categories",
-                            y3_l, y3_i, sx, sy, sw, sh, fs)
-        ax.annotate("", xy=(sx + sw / 2, sy + sh),
-                    xytext=(bx + bw * 0.25, by),
+                            y3_l, y3_i, rx, sy, rw, sh, fs)
+        ax.annotate("", xy=(rx, sy + sh / 2),
+                    xytext=(bx + bw, sy + sh / 2),
                     arrowprops=dict(arrowstyle="-|>", color=_ARROW_C, lw=0.8),
                     zorder=4)
 
     # ── y_mid box (bottom-right) ──
     if ymid_l and ymid_i:
-        mw = 0.34
-        mh = 0.28
-        mx = 0.62
-        my = 0.03
+        mh = _box_h(ymid_l)
+        my = sy - gap - mh if y3_l else by + bh - mh
         _draw_breakdown_box(ax, "Dx granularity: 6 categories",
-                            ymid_l, ymid_i, mx, my, mw, mh, fs)
-        ax.annotate("", xy=(mx + mw / 2, my + mh),
-                    xytext=(bx + bw * 0.75, by),
+                            ymid_l, ymid_i, rx, my, rw, mh, fs)
+        ax.annotate("", xy=(rx, my + mh / 2),
+                    xytext=(bx + bw, my + mh / 2),
                     arrowprops=dict(arrowstyle="-|>", color=_ARROW_C, lw=0.8),
                     zorder=4)
 
@@ -432,7 +440,7 @@ def _add_breakdown(fig, flow_bot,
     ax_arrow.patch.set_alpha(0)
     box_top_fig = 0.01 + (flow_bot - 0.02) * (by + bh)
     ax_arrow.annotate(
-        "", xy=(0.5, box_top_fig + 0.004),
+        "", xy=(0.24, box_top_fig + 0.004),
         xytext=(0.24, flow_bot - 0.004),
         arrowprops=dict(arrowstyle="-|>", color=_ARROW_C, lw=1.1),
     )

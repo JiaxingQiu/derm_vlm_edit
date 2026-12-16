@@ -2,7 +2,7 @@
 
 ``combined`` leaves each row unchanged, so the codebook key is the same
 combined canvas the VLM sees. ``photo`` and ``dscope`` set ``key_image`` to
-the sibling file already stored under ``data/images``. Generation keeps
+the sibling file already stored under ``data/results/images``. Generation keeps
 ``image``.
 """
 

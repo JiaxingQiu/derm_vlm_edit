@@ -22,11 +22,13 @@ DERM_EDIT_ROOT = EDITING_ROOT.parent.parent                       # derm_vlm_edi
 DATA_ROOT = DERM_EDIT_ROOT / "data"
 DATA_SHARE = DATA_ROOT / "data_share"
 MIDAS_DICT = DATA_SHARE / "midas_share_dictionary.json"
-IMAGE_ROOT = DATA_ROOT / "results" / "images"                     # {id}_combined.jpg, {id}_photo.jpg, {id}_dscope.jpg
+FROZEN_RESULTS = DATA_ROOT / "results"
+IMAGE_ROOT = FROZEN_RESULTS / "images"                            # {id}_combined.jpg, {id}_photo.jpg, {id}_dscope.jpg
 ANNOTATIONS_CSV = DATA_ROOT / "annotations_exports.csv"
-# OOD saved top-3 responses, next to the other shared inputs:
-#   medgemma_predictions_reason.csv
-#   dermato_llama_predictions_reason.csv
+PRED_FILES = {
+    "medgemma": "medgemma_predictions_reason.csv",
+    "dermatollama": "dermato_llama_predictions_reason.csv",
+}
 
 # Saved runs live under the repo, one folder per job. Edit-set JSONLs live
 # with the reliability job.
@@ -114,6 +116,11 @@ def cap_before(n: int) -> int:
 def image_path_for(case_id: str) -> Path:
     """Resolve the image file for an annotation `case_id` (e.g. '1025_combined')."""
     return IMAGE_ROOT / f"{case_id}.jpg"
+
+
+def predictions_csv(model_short: str) -> Path:
+    """Saved top-3 responses in ``data/results/``."""
+    return FROZEN_RESULTS / PRED_FILES[model_short]
 
 
 def edit_set_path(user: str, model: str) -> Path:

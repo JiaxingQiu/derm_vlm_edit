@@ -18,7 +18,7 @@ from pathlib import Path
 import pandas as pd
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parents[2] / "edit_vlm" / "edit" / "shared"))
+sys.path.insert(0, str(HERE.parents[1] / "edit_vlm" / "edit" / "shared"))
 
 import config as C  # noqa: E402
 

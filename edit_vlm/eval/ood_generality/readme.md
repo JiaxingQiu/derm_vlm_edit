@@ -7,7 +7,7 @@
 
 A full configuration, perturb metrics and OOD generality together, is `jobs/eval/run.sbatch`. One job is one retrieval image and one encoder, and it loops MedGemma then DermatoLlama.
 
-`photo` and `dscope` use the same retrieval-key switch as perturb_generality. Generation stays on the combined image. Results land in `results/ood_gen/{embed_mode}_{threshold}_{photo|dscope}/collect/`. `dinov2` keeps those names. Another image encoder adds its short name, for example `standalone_dual_10_photo_panderm`. The saved prediction CSVs are `data/medgemma_predictions_reason.csv` and `data/dermato_llama_predictions_reason.csv`. This folder's own jobs still score only OOD generality. Submit from `jobs/ood_gen`:
+`photo` and `dscope` use the same retrieval-key switch as perturb_generality. Generation stays on the combined image. Results land in `results/ood_gen/{embed_mode}_{threshold}_{photo|dscope}/collect/`. `dinov2` keeps those names. Another image encoder adds its short name, for example `standalone_dual_10_photo_panderm`. The saved prediction CSVs are `data/results/medgemma_predictions_reason.csv` and `data/results/dermato_llama_predictions_reason.csv`. This folder's own jobs still score only OOD generality. Submit from `jobs/ood_gen`:
 
     sbatch seq_key.sbatch photo --pct_threshold 10
     sbatch seq_key.sbatch dscope --pct_threshold 10

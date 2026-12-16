@@ -49,7 +49,7 @@ _BASE, _NEAR, _FOCUS = 7, 16, 24
 
 
 def show(df, xy, idx, dist, *, encoder: str, layout: str, color: str = "y16", draw_edges=None):
-    """Show the layout in the notebook and save ``viz/out/{encoder}_{mode}_{layout}.html``."""
+    """Show the layout in the notebook and save ``run/viz/out/{encoder}_{mode}_{layout}.html``."""
     if color not in COLUMNS:
         raise ValueError(f"color must be one of {tuple(COLUMNS)}, got {color!r}")
     mode = str(df["image_mode"].iloc[0])

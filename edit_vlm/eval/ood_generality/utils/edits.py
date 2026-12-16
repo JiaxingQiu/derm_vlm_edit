@@ -22,10 +22,6 @@ _PERTURB_EDITS = (
     Path(__file__).resolve().parents[2] / "perturb_generality" / "utils" / "edits.py"
 )
 
-PRED_FILES = {
-    "medgemma": "medgemma_predictions_reason.csv",
-    "dermatollama": "dermato_llama_predictions_reason.csv",
-}
 
 
 def _perturb_edits():
@@ -74,8 +70,8 @@ def reviewed_case_ids(users, model_short):
 
 
 def predictions_csv(model_short) -> Path:
-    """Saved top-3 responses. Kept in ``data/`` with the images and annotations."""
-    return C.DATA_ROOT / PRED_FILES[model_short]
+    """Saved top-3 responses in ``data/results/``."""
+    return C.predictions_csv(model_short)
 
 
 def collect_ood(users, model_short, subsample=0, retrieval_image="combined"):

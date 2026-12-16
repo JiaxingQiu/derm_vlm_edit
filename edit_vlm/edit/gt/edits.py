@@ -30,14 +30,8 @@ from data_engineering.normalize_dx import Y16_TO_Y_MID
 from retrieval_images import attach, key_path
 from run_efficacy import is_correct
 
-PRED_FILES = {
-    "medgemma": "medgemma_predictions_reason.csv",
-    "dermatollama": "dermato_llama_predictions_reason.csv",
-}
-
-
 def predictions_csv(model_short: str) -> Path:
-    return C.DATA_ROOT / PRED_FILES[model_short]
+    return C.predictions_csv(model_short)
 
 
 def _row(model_short: str, case_id: str, y16: str, top1: str, image: Path) -> dict:

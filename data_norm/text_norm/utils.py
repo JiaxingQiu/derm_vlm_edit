@@ -19,7 +19,7 @@ import pandas as pd
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-sys.path.insert(0, str(HERE.parents[2] / "edit_vlm" / "edit" / "shared"))
+sys.path.insert(0, str(HERE.parents[1] / "edit_vlm" / "edit" / "shared"))
 
 import config as C  # noqa: E402
 from data_engineering.normalize_dx import normalize, to_y3, to_y_mid  # noqa: E402
@@ -82,17 +82,27 @@ def load_cases() -> pd.DataFrame:
     cases["strict_ok"] = cases["after_strict"] == cases["gt_y16"]
     cases["lenient_ok"] = cases["after_lenient"] == cases["gt_y16"]
 
-    # top-3: any of the 3 slots correct
+    # top-3: any of the 3 slots correct.
+    # Strict: rule map only. Lenient: also accepts a saved GPT judgment on
+    # that slot's text (all 3 slots are judged in soft_normalize).
     rows = cases.to_dict("records")
-    model_top3, phys_top3 = [], []
+    model_top3, phys_top3, phys_top3_lenient = [], [], []
     for r in rows:
         gt_y = r["gt_y16"]
         m3 = any(normalize(_blank(r[f"diag_{i}_name"])).y16 == gt_y for i in (1, 2, 3))
-        p3 = any(normalize(slot_text(r, i)).y16 == gt_y for i in (1, 2, 3))
+        texts = [slot_text(r, i) for i in (1, 2, 3)]
+        rules = [normalize(t).y16 for t in texts]
+        p3 = any(rule == gt_y for rule in rules)
+        p3_len = any(
+            _lenient(text, rule, gt_y, judgments) == gt_y
+            for text, rule in zip(texts, rules)
+        )
         model_top3.append(m3)
         phys_top3.append(p3 if r["edited"] else m3)
+        phys_top3_lenient.append(p3_len if r["edited"] else m3)
     cases["model_top3_ok"] = model_top3
     cases["after_top3_ok"] = phys_top3
+    cases["after_top3_lenient_ok"] = phys_top3_lenient
     return cases
 
 
@@ -134,15 +144,24 @@ def load_cases_y3() -> pd.DataFrame:
     cases["lenient_ok"] = cases["strict_ok"] | promoted
 
     rows = cases.to_dict("records")
-    model_top3, phys_top3 = [], []
+    model_top3, phys_top3, phys_top3_lenient = [], [], []
     for r in rows:
         gold = r["gt_y3"]
+        gt16 = r["gt_y16"]
         m3 = any(to_y3(_blank(r[f"diag_{i}_name"])) == gold for i in (1, 2, 3))
-        p3 = any(to_y3(slot_text(r, i)) == gold for i in (1, 2, 3))
+        texts = [slot_text(r, i) for i in (1, 2, 3)]
+        p3 = any(to_y3(t) == gold for t in texts)
+        if gt16:
+            lenient_y16s = [_lenient(t, normalize(t).y16, gt16, judgments) for t in texts]
+            p3_len = any(to_y3(v) == gold for v in lenient_y16s if v is not None)
+        else:
+            p3_len = p3
         model_top3.append(m3)
         phys_top3.append(p3 if r["edited"] else m3)
+        phys_top3_lenient.append(p3_len if r["edited"] else m3)
     cases["model_top3_ok"] = model_top3
     cases["after_top3_ok"] = phys_top3
+    cases["after_top3_lenient_ok"] = phys_top3_lenient
     return cases
 
 
@@ -185,21 +204,30 @@ def load_cases_y_mid() -> pd.DataFrame:
     cases["lenient_ok"] = cases["strict_ok"] | promoted
 
     rows = cases.to_dict("records")
-    model_top3, phys_top3 = [], []
+    model_top3, phys_top3, phys_top3_lenient = [], [], []
     for r in rows:
         gold = r["gt_y_mid"]
+        gt16 = r["gt_y16"]
         m3 = any(to_y_mid(_blank(r[f"diag_{i}_name"])) == gold for i in (1, 2, 3))
-        p3 = any(to_y_mid(slot_text(r, i)) == gold for i in (1, 2, 3))
+        texts = [slot_text(r, i) for i in (1, 2, 3)]
+        p3 = any(to_y_mid(t) == gold for t in texts)
+        if gt16:
+            lenient_y16s = [_lenient(t, normalize(t).y16, gt16, judgments) for t in texts]
+            p3_len = any(to_y_mid(v) == gold for v in lenient_y16s if v is not None)
+        else:
+            p3_len = p3
         model_top3.append(m3)
         phys_top3.append(p3 if r["edited"] else m3)
+        phys_top3_lenient.append(p3_len if r["edited"] else m3)
     cases["model_top3_ok"] = model_top3
     cases["after_top3_ok"] = phys_top3
+    cases["after_top3_lenient_ok"] = phys_top3_lenient
     return cases
 
 
 # ── table builders ───────────────────────────────────────────────────────
 
-def _overview(g: pd.DataFrame, ok_col: str) -> dict:
+def _overview(g: pd.DataFrame, ok_col: str, top3_col: str) -> dict:
     ed = g[g["edited"]]
     n, ne = len(g), len(ed)
     fixed = int((~ed["model_ok"] & ed[ok_col]).sum())
@@ -213,7 +241,7 @@ def _overview(g: pd.DataFrame, ok_col: str) -> dict:
         "Model top-1 acc on all": _pct(int(g["model_ok"].sum()), n),
         "After edit top-1 acc on all": _pct(int(g[ok_col].sum()), n),
         "Model top-3 acc on all": _pct(int(g["model_top3_ok"].sum()), n),
-        "After edit top-3 acc on all": _pct(int(g["after_top3_ok"].sum()), n),
+        "After edit top-3 acc on all": _pct(int(g[top3_col].sum()), n),
     }
 
 
@@ -229,8 +257,9 @@ def _edit_row(ed: pd.DataFrame, ok_col: str) -> dict:
 def summary(cases: pd.DataFrame, by: str, mode: str = "strict") -> pd.DataFrame:
     """One row per group of `by`, with 'All' first."""
     ok = "strict_ok" if mode == "strict" else "lenient_ok"
-    rows = {"All": _overview(cases, ok)}
-    rows.update({k: _overview(g, ok) for k, g in cases.groupby(by)})
+    top3 = "after_top3_ok" if mode == "strict" else "after_top3_lenient_ok"
+    rows = {"All": _overview(cases, ok, top3)}
+    rows.update({k: _overview(g, ok, top3) for k, g in cases.groupby(by)})
     return pd.DataFrame.from_dict(rows, orient="index")
 
 

@@ -11,7 +11,7 @@ A case marked wrong by any user is an edit. If two users mark it wrong and give 
 
 A full configuration, perturb metrics and OOD generality together, is `jobs/eval/run.sbatch`. One job is one retrieval image and one encoder, and it loops MedGemma then DermatoLlama.
 
-`photo` and `dscope` are retrieval-key ablations. The VLM still generates from the combined image. The codebook and the query use `data/images/{id}_photo.jpg` or `{id}_dscope.jpg`. `combined` keeps the folders above. The other two land in `results/perturb_gen/{embed_mode}_{threshold}_{photo|dscope}/collect/`. `dinov2` keeps those names. Another image encoder adds its short name, for example `standalone_dual_10_photo_panderm`. This folder's own jobs still score only the perturb suite. Submit from `jobs/perturb_gen`:
+`photo` and `dscope` are retrieval-key ablations. The VLM still generates from the combined image. The codebook and the query use `data/results/images/{id}_photo.jpg` or `{id}_dscope.jpg`. `combined` keeps the folders above. The other two land in `results/perturb_gen/{embed_mode}_{threshold}_{photo|dscope}/collect/`. `dinov2` keeps those names. Another image encoder adds its short name, for example `standalone_dual_10_photo_panderm`. This folder's own jobs still score only the perturb suite. Submit from `jobs/perturb_gen`:
 
     sbatch seq_key.sbatch photo --pct_threshold 10
     sbatch seq_key.sbatch dscope --pct_threshold 10

@@ -5,9 +5,10 @@
 # submit the two gt_edit jobs and exit.
 set -euo pipefail
 
-YAML="/scratch/jq2uw/MME/derm_vlm_edit/edit_vlm/reasonedit/auto_scaler/scalers.yaml"
+ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
+YAML="$ROOT/edit_vlm/reasonedit/auto_scaler/scalers.yaml"
 KEY="panderm_cls__sbert__dscope"
-JOB_DIR="/scratch/jq2uw/MME/derm_vlm_edit/jobs/gt_edit"
+JOB_DIR="$ROOT/run/jobs/gt_edit"
 
 while true; do
     if grep -q "$KEY" "$YAML" 2>/dev/null; then

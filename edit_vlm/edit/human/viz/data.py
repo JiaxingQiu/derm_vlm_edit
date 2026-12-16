@@ -6,6 +6,8 @@ to compute per-rank transition records for the arrow plots.
 
 from __future__ import annotations
 
+import base64
+import io
 import sys
 from collections import Counter
 from pathlib import Path
@@ -21,12 +23,15 @@ for _p in (_HUMAN / "shared", _HUMAN, _EDITING / "shared", _TEXT_NORM):
     if _s not in sys.path:
         sys.path.insert(0, _s)
 
+import json as _json
+
 from annotations import load_annotations, label_at_resolution
 from data_engineering.normalize_dx import (
     CANON_Y_MID, CANON_Y16, CANON_Y3, Y16_TO_Y_MID,
     normalize as normalize_dx,
 )
 import extract as _EX
+import config as _C
 import settings as S
 
 # Fixed category orderings (top → bottom on the Y-axis)
@@ -60,6 +65,35 @@ COLORS = {
     "y16": Y16_COLORS,
     "y3": Y3_COLORS,
 }
+
+
+# ── Thumbnail cache ──────────────────────────────────────────────────────
+
+_THUMB_CACHE: dict[str, str] = {}
+_THUMB_SIZE = (150, 150)
+_THUMB_QUALITY = 50
+
+
+def thumbnail_b64(case_id: str) -> str:
+    """Return a small base64-encoded JPEG thumbnail for a case image."""
+    if case_id in _THUMB_CACHE:
+        return _THUMB_CACHE[case_id]
+    path = _C.image_path_for(case_id)
+    if not path.is_file():
+        _THUMB_CACHE[case_id] = ""
+        return ""
+    try:
+        from PIL import Image
+        img = Image.open(path)
+        img.thumbnail(_THUMB_SIZE)
+        buf = io.BytesIO()
+        img.save(buf, "JPEG", quality=_THUMB_QUALITY)
+        b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+        _THUMB_CACHE[case_id] = b64
+        return b64
+    except Exception:
+        _THUMB_CACHE[case_id] = ""
+        return ""
 
 
 def load(annotator: str, model: str, resolution: str):
@@ -141,6 +175,31 @@ def edit_rate(all_rows: list[dict], window: int = 10):
     return indices, rates
 
 
+def _parse_reasoning(raw: str) -> tuple[str, str]:
+    """Extract (model_reasoning, human_reasoning) from a reasoning_N JSON column."""
+    if not raw or not raw.strip():
+        return "", ""
+    try:
+        lines = _json.loads(raw)
+    except (ValueError, TypeError):
+        return "", ""
+    originals, editeds = [], []
+    for ln in lines:
+        orig = (ln.get("original") or "").strip()
+        edit = (ln.get("edited") or "").strip()
+        if edit.lower() == "deleted":
+            edit = ""
+        if orig and orig.lower() != "deleted":
+            if not orig.endswith("."):
+                orig += "."
+            originals.append(orig)
+        if edit:
+            if not edit.endswith("."):
+                edit += "."
+            editeds.append(edit)
+    return " ".join(originals), " ".join(editeds)
+
+
 def load_all_ranks(annotator: str, model: str, resolution: str) -> list[list[dict]]:
     """Load transitions for all 3 differential ranks.
 
@@ -182,14 +241,24 @@ def load_all_ranks(annotator: str, model: str, resolution: str) -> list[list[dic
             )
 
             if is_edit:
+                cid = _EX._blank(row.get("case_id"))
+                # Model reasoning: original lines from the model's slot
+                model_reason_raw = str(row.get(f"reasoning_{model_slot}", ""))
+                model_reason, _ = _parse_reasoning(model_reason_raw)
+                # Human reasoning: edited lines from the physician's chosen slot
+                human_reason_raw = str(row.get(f"reasoning_{phys_slot}", ""))
+                _, human_reason = _parse_reasoning(human_reason_raw)
                 all_trans[rank].append({
                     "edit_index": edit_counters[rank],
                     "annotation_index": idx,
-                    "case_id": _EX._blank(row.get("case_id")),
+                    "case_id": cid,
                     "model_label": model_label,
                     "human_label": phys_label,
                     "model_top1": model_text,
                     "human_top1_raw": phys_text,
+                    "thumb": thumbnail_b64(cid),
+                    "model_reasoning": model_reason,
+                    "human_reasoning": human_reason,
                 })
                 edit_counters[rank] += 1
 

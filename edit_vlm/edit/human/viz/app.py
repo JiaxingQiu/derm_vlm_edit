@@ -47,13 +47,21 @@ INDEX_HTML = r"""<!DOCTYPE html>
               margin: 10px 20px; padding: 8px; }
   .summary { padding: 10px 20px; font-size: 13px; color: #444; }
   .summary b { color: #111; }
+  #hover-info { position: fixed; z-index: 9999;
+               background: #fff; border: 1px solid #aaa; border-radius: 6px;
+               padding: 8px 10px; box-shadow: 0 2px 10px rgba(0,0,0,.3);
+               display: none; font-size: 12px; line-height: 1.4; max-width: 340px; }
+  #hover-info:not(.pinned) { pointer-events: none; }
+  #hover-info img { display: block; margin-bottom: 6px; border-radius: 3px;
+                    max-width: 180px; max-height: 180px; }
+  #hover-info .info-text b { color: #111; }
 </style>
 </head>
 <body>
 <div id="controls">
   <div><label>Annotator</label><br><select id="annotator"></select></div>
   <div><label>VLM</label><br><select id="model"></select></div>
-  <div><label>Resolution</label><br><select id="resolution"></select></div>
+  <div><label>Dx Granularity</label><br><select id="resolution"></select></div>
   <div><label>Color by</label><br>
     <select id="colorby">
       <option value="human_label">Corrected (ending)</option>
@@ -67,6 +75,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
 <div class="plot-box"><div id="rank1" style="width:100%"></div></div>
 <div class="plot-box"><div id="rank2" style="width:100%"></div></div>
 <div class="plot-box"><div id="rank3" style="width:100%"></div></div>
+<div id="hover-info"><img id="hover-img"><div class="info-text" id="hover-text"></div></div>
 <script>
 const $ = id => document.getElementById(id);
 
@@ -89,13 +98,62 @@ async function loadPlot() {
     if (data.error) { $('status').textContent = data.error; return; }
     $('status').textContent = data.status;
     $('summary').innerHTML = data.summary_html;
+    window._thumbs = data.thumbs || {};
     for (const k of ['rank1','rank2','rank3']) {
       const layout = Object.assign({}, data[k].layout, {xaxis: Object.assign({}, data[k].layout.xaxis, {range: [0, 100]})});
       Plotly.react(k, data[k].data, layout, {responsive: true});
     }
+    attachThumbHover();
   } catch(e) {
     $('status').textContent = 'Error: ' + e.message;
   }
+}
+
+function attachThumbHover() {
+  const box = $('hover-info'), img = $('hover-img'), txt = $('hover-text');
+  let justPinned = 0;
+  function showBox(pt, ev) {
+    const [html, caseId] = pt.customdata;
+    const b64 = caseId && (window._thumbs || {})[caseId];
+    img.style.display = b64 ? 'block' : 'none';
+    if (b64) img.src = 'data:image/jpeg;base64,' + b64;
+    txt.innerHTML = html || '';
+    box.style.display = 'block';
+    const bx = box.getBoundingClientRect();
+    let left = ev.clientX + 16;
+    let top = ev.clientY - 40;
+    if (left + bx.width > window.innerWidth - 8) left = ev.clientX - bx.width - 16;
+    if (top + bx.height > window.innerHeight - 8) top = window.innerHeight - bx.height - 8;
+    if (top < 4) top = 4;
+    box.style.left = left + 'px';
+    box.style.top = top + 'px';
+  }
+  for (const k of ['rank1','rank2','rank3']) {
+    const el = $(k);
+    el.on('plotly_hover', function(ev) {
+      if (box.classList.contains('pinned')) return;
+      const pt = ev.points && ev.points[0];
+      if (!pt || !pt.customdata) { box.style.display = 'none'; return; }
+      showBox(pt, ev.event);
+    });
+    el.on('plotly_unhover', function() {
+      if (!box.classList.contains('pinned')) box.style.display = 'none';
+    });
+    el.on('plotly_click', function(ev) {
+      const pt = ev.points && ev.points[0];
+      if (!pt || !pt.customdata) return;
+      showBox(pt, ev.event);
+      box.classList.add('pinned');
+      justPinned = Date.now();
+    });
+  }
+  document.addEventListener('click', function(ev) {
+    if (!box.classList.contains('pinned')) return;
+    if (Date.now() - justPinned < 300) return;
+    if (box.contains(ev.target)) return;
+    box.classList.remove('pinned');
+    box.style.display = 'none';
+  });
 }
 
 async function init() {
@@ -106,7 +164,8 @@ async function init() {
   meta.annotators.forEach(a => { const o = new Option(names[a] || a, a); ann.add(o); });
   const mnames = {"medgemma": "MedGemma", "dermatollama": "DermatoLlama", "gpt53": "GPT-5.3"};
   meta.models.forEach(m => { const o = new Option(mnames[m] || m, m); mod.add(o); });
-  meta.resolutions.forEach(r => { const o = new Option(r, r); res.add(o); });
+  const rnames = {"y16": "16 category", "y_mid": "6 category", "y3": "3 category"};
+  meta.resolutions.forEach(r => { const o = new Option(rnames[r] || r, r); res.add(o); });
   if (meta.default_annotator) ann.value = meta.default_annotator;
   if (meta.default_resolution) res.value = meta.default_resolution;
 
@@ -165,21 +224,33 @@ def api_load(body: dict):
             color_by=color_by,
             n_annotations=n_total,
             title=f"{label} — {title_base} ({len(trans)} edits)",
+            rank_num=rank + 1,
         )
 
     n_edits = len(edits)
 
     summary_html = (
-        f"<b>{n_total}</b> annotations. "
+        f"<b>{n_total}</b> reviewed lesions. "
         f"Top-1: <b>{len(rank_trans[0])}</b> edits, "
         f"Top-2: <b>{len(rank_trans[1])}</b> edits, "
         f"Top-3: <b>{len(rank_trans[2])}</b> edits"
     )
 
+    # Collect unique thumbnails for all case_ids in the current view
+    case_ids = set()
+    for rank_list in rank_trans:
+        for t in rank_list:
+            cid = t.get("case_id")
+            if cid:
+                case_ids.add(cid)
+    thumbs = {cid: D.thumbnail_b64(cid) for cid in case_ids}
+    thumbs = {k: v for k, v in thumbs.items() if v}
+
     return {
         "status": f"Loaded for {short_ann} / {model_display}.",
         "summary_html": summary_html,
         "n_total": n_total,
+        "thumbs": thumbs,
         **rank_figs,
     }
 

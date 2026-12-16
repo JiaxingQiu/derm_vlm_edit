@@ -9,7 +9,7 @@ Public API
 normalize(raw)         -> NormDx   full normalization (norm string + y16/y_mid/y3)
 to_y16(raw)            -> str|None shortcut: free text -> y16 label
 to_y_mid(raw)          -> str|None shortcut: free text -> 5-class morphological label
-to_y3(raw)             -> str|None shortcut: free text -> malignant / benign (None if excluded)
+to_y3(raw)             -> str|None shortcut: free text -> malignant / benign / other
 match_y16(pred, y16)   -> bool     universal y16 comparison
 match_y_mid(pred, mid) -> bool     universal y_mid comparison
 """
@@ -41,9 +41,15 @@ CANON_Y16 = [
     "Unknown",
 ]
 
-# MIDAS y3 binary grouping — matches the MIDAS paper (Chiou et al. Fig 1).
-# Non-neoplastic and Unknown are excluded (mapped to None).
-CANON_Y3 = ("malignant", "benign")
+# MIDAS y3 grouping — single source of truth, matches the MIDAS paper
+# (Chiou et al. Fig 1). midas.py derives y3 from y16 through this dict on
+# every load; the parquet's own y3 column (based on midas_path prefixes) is
+# never used.
+#
+# Benign / malignant follow Figure 1 exactly. Non-neoplastic and Unknown are
+# "other" so that every y16-labeled image keeps a y3 label (no additional
+# dropout beyond the y16 NaN filter).
+CANON_Y3 = ("malignant", "benign", "other")
 Y16_TO_Y3 = {
     "Basal Cell Carcinoma": "malignant",
     "Squamous Cell Carcinoma": "malignant",
@@ -59,11 +65,11 @@ Y16_TO_Y3 = {
     "Other Benign": "benign",
     "Melanocytic Lesion": "benign",
     "Melanocytic Tumor": "benign",
-    "Non-neoplastic": None,
-    "Unknown": None,
+    "Non-neoplastic": "other",
+    "Unknown": "other",
 }
 assert set(Y16_TO_Y3) == set(CANON_Y16)
-assert set(v for v in Y16_TO_Y3.values() if v is not None) == set(CANON_Y3)
+assert set(Y16_TO_Y3.values()) == set(CANON_Y3)
 
 # 6-class clinically meaningful grouping of y16. See README.md in this directory.
 # Melanoma is separated from benign melanocytic lesions because it is the
@@ -281,7 +287,7 @@ class NormDx:
     y16: Optional[str]   # best-effort 16-class label, or None
     is_multi: bool       # True if the raw text listed multiple diagnoses
     y_mid: Optional[str] = None  # 5-class collapse of y16, or None
-    y3: Optional[str] = None     # malignant / benign / other, or None
+    y3: Optional[str] = None     # malignant / benign / other
 
 
 def _clean(s: str) -> str:

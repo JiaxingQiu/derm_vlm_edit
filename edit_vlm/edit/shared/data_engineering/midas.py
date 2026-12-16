@@ -5,6 +5,12 @@ value does not count as a second label. Two different labels stay unresolved
 (``None``). ``y_mid`` can still resolve when the y16 labels differ but share
 one morphologic group and one y3 class.
 
+**y3 is always derived from y16 via ``Y16_TO_Y3``** (Chiou et al. Fig 1).
+The parquet ships a ``y3`` column based on ``midas_path`` prefixes, which
+mis-labels Actinic Keratosis as malignant and both SEM classes as other.
+That column is ignored on load. Every y16-labeled image keeps a y3
+(malignant, benign, or other) — no additional dropout.
+
 ``load_midas`` is the image table used by the encoder and the viz. It drops
 lesions whose y16 is unresolved. ``by_case`` keeps every case, including those,
 so annotation scoring can still use a resolved ``y_mid``.
@@ -22,19 +28,23 @@ if str(_SHARED) not in sys.path:
     sys.path.insert(0, str(_SHARED))
 
 import config as C  # noqa: E402
-from data_engineering.normalize_dx import Y16_TO_Y_MID  # noqa: E402
+from data_engineering.normalize_dx import Y16_TO_Y3, Y16_TO_Y_MID  # noqa: E402
 
 DATA_SHARE = C.DATA_SHARE
 IMAGE_ROOT = C.IMAGE_ROOT
 MODES = ("dscope", "photo", "combined")
+# Columns read from the parquet. y3 is intentionally absent: it is derived
+# from y16 via Y16_TO_Y3 (see module docstring).
 META = (
     "y16",
-    "y3",
     "x_skintype",
     "demo_fitzpatrick_skintype",
     "x_location",
     "patient_id",
 )
+
+# All metadata columns on the output tables (META + derived y3).
+_OUT_META = (*META, "y3")
 
 _CACHE: dict = {}
 
@@ -58,7 +68,7 @@ def load_midas(mode: str = "dscope") -> pd.DataFrame:
     unresolved = df["y16"].isna()
     dropped = int(unresolved.sum())
     df = df.loc[~unresolved].sort_values("case_id").reset_index(drop=True)
-    for column in (*META, "y_mid"):
+    for column in (*_OUT_META, "y_mid"):
         df[column] = df[column].fillna("unknown").astype(str)
     df.attrs["dropped_y16"] = dropped
     return df
@@ -89,12 +99,19 @@ def _lesions() -> pd.DataFrame:
     if "lesions" in _CACHE:
         return _CACHE["lesions"]
     midas = pd.read_parquet(DATA_SHARE / "midas_share.parquet", columns=["lesion_id", *META])
+
+    # Derive y3 from y16 (paper-consistent, Chiou et al. Fig 1).
+    # The parquet's own y3 column uses midas_path prefixes, which mis-labels
+    # Actinic Keratosis as malignant and both SEM classes as other.
+    midas["y3"] = midas["y16"].map(Y16_TO_Y3)
+
     rows = []
     for lesion_id, group in midas.groupby("lesion_id", sort=False):
+        y3_derived = _one(group["y3"])
         rows.append({
             "lesion_id": lesion_id,
             "y16": _one(group["y16"]),
-            "y3": _one(group["y3"]),
+            "y3": y3_derived,
             "y_mid": _y_mid(group["y16"], group["y3"]),
             "x_skintype": _one(group["x_skintype"]),
             "demo_fitzpatrick_skintype": _one(group["demo_fitzpatrick_skintype"]),
@@ -125,7 +142,10 @@ def _one(values: pd.Series):
 
 
 def _y_mid(y16s: pd.Series, y3s: pd.Series):
-    """Shared morphologic group. Missing y16 rows do not create a second group."""
+    """Shared morphologic group. Missing y16 rows do not create a second group.
+
+    *y3s* is the paper-derived series (from Y16_TO_Y3), not the parquet column.
+    """
     groups = set()
     for value in y16s.dropna():
         if isinstance(value, str):

@@ -14,6 +14,7 @@ def arrow_timeline(
     color_by: str = "human_label",
     n_annotations: int = 100,
     title: str = "",
+    rank_num: int = 1,
 ) -> dict:
     """Arrow plot: each edit is a vertical arrow from model → human label.
 
@@ -38,7 +39,7 @@ def arrow_timeline(
         color = colors.get(label, "#888")
 
         xs, ys_src, ys_tgt = [], [], []
-        hovers = []
+        hovers, thumbs = [], []
         for t in items:
             x = t[x_field]
             y_src = cat_to_y.get(t["model_label"])
@@ -48,12 +49,28 @@ def arrow_timeline(
             xs.append(x)
             ys_src.append(y_src)
             ys_tgt.append(y_tgt)
+            mr = t.get("model_reasoning", "")
+            hr = t.get("human_reasoning", "")
+            reason_block = ""
+            if mr or hr:
+                reason_block = "<div style='margin-top:6px;font-size:11px'>"
+                if mr:
+                    reason_block += f"<span style='color:#999'><b>Model reasoning:</b></span> <span style='color:#888'>{mr}</span>"
+                if mr and hr:
+                    reason_block += "<br>"
+                if hr:
+                    reason_block += f"<b>Human reasoning:</b> {hr}"
+                reason_block += "</div>"
             hovers.append(
                 f"<b>{t['case_id']}</b><br>"
-                f"Model: {t['model_top1']}<br>"
-                f"Human: {t['human_top1_raw']}<br>"
-                f"Edit #{t['edit_index']}, annotation #{t['annotation_index']}"
+                f"Edit #{t['edit_index'] + 1}, review #{t['annotation_index'] + 1}"
+                f"<div style='margin-top:6px;font-size:11px'>"
+                f"<span style='color:#999'><b>Model #{rank_num} Dx:</b></span> <span style='color:#888'>{t['model_top1']}</span><br>"
+                f"<b>Human #{rank_num} Dx:</b> {t['human_top1_raw']}"
+                f"</div>"
+                + reason_block
             )
+            thumbs.append(t.get("case_id", ""))
 
         # Arrow shafts (one trace per group so legend works)
         shaft_x, shaft_y = [], []
@@ -78,6 +95,7 @@ def arrow_timeline(
             "triangle-up" if yt > ys else "triangle-down"
             for ys, yt in zip(ys_src, ys_tgt)
         ]
+        custom = [[h, cid] for h, cid in zip(hovers, thumbs)]
         traces.append({
             "type": "scatter",
             "x": xs,
@@ -88,7 +106,9 @@ def arrow_timeline(
             "legendgroup": label,
             "showlegend": False,
             "hoverinfo": "text",
-            "text": hovers,
+            "text": [""] * len(xs),
+            "hoverlabel": {"bgcolor": "rgba(0,0,0,0)", "bordercolor": "rgba(0,0,0,0)", "font": {"size": 1, "color": "rgba(0,0,0,0)"}},
+            "customdata": custom,
         })
 
         # Base dots (small circle at the model-label end)
@@ -130,7 +150,7 @@ def arrow_timeline(
 
     layout = {
         "title": {"text": title},
-        "xaxis": {"title": "Annotation index"},
+        "xaxis": {"title": "Review index"},
         "yaxis": {
             "tickvals": list(range(len(categories))),
             "ticktext": [""] * len(categories),
@@ -234,7 +254,7 @@ def edit_rate_line(
     }]
     layout = {
         "title": {"text": title or f"Edit rate (rolling window={window})"},
-        "xaxis": {"title": "Annotation index"},
+        "xaxis": {"title": "Review index"},
         "yaxis": {"title": "Edit rate", "range": [0, 1]},
         "height": 220,
         "margin": {"l": 60, "r": 30, "t": 50, "b": 50},

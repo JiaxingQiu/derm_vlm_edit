@@ -68,6 +68,12 @@ INDEX_HTML = r"""<!DOCTYPE html>
       <option value="model_label">Model (starting)</option>
     </select>
   </div>
+  <div><label>Biopsy Diagnosis</label><br>
+    <select id="showgt">
+      <option value="off">Hide</option>
+      <option value="on">Show</option>
+    </select>
+  </div>
 
 </div>
 <div id="status"></div>
@@ -86,6 +92,7 @@ async function loadPlot() {
     model: $('model').value,
     resolution: $('resolution').value,
     color_by: $('colorby').value,
+    show_gt: $('showgt').value,
   };
   if (!params.annotator || !params.model) return;
   $('status').textContent = 'Loading...';
@@ -169,7 +176,7 @@ async function init() {
   if (meta.default_annotator) ann.value = meta.default_annotator;
   if (meta.default_resolution) res.value = meta.default_resolution;
 
-  for (const id of ['annotator','model','resolution','colorby']) {
+  for (const id of ['annotator','model','resolution','colorby','showgt']) {
     $(id).addEventListener('change', loadPlot);
   }
   loadPlot();
@@ -192,6 +199,7 @@ def api_load(body: dict):
     model_short = body.get("model", "")
     resolution = body.get("resolution", "y_mid")
     color_by = body.get("color_by", "human_label")
+    show_gt = body.get("show_gt", "off") == "on"
 
     if not annotator or not model_short:
         return {"error": "Select an annotator and model."}
@@ -225,6 +233,7 @@ def api_load(body: dict):
             n_annotations=n_total,
             title=f"{label} — {title_base} ({len(trans)} edits)",
             rank_num=rank + 1,
+            show_gt_stars=(show_gt and rank == 0),
         )
 
     times = D.review_times(annotator, model_annot)

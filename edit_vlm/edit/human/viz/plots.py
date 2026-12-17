@@ -18,6 +18,7 @@ def arrow_timeline(
     n_annotations: int = 100,
     title: str = "",
     rank_num: int = 1,
+    show_gt_stars: bool = False,
 ) -> dict:
     """Arrow plot: each edit is a vertical arrow from model → human label.
 
@@ -127,6 +128,40 @@ def arrow_timeline(
             "hoverinfo": "skip",
         })
 
+    # Ground-truth biopsy stars (small, yellow, semi-transparent)
+    gt_xs, gt_ys, gt_hover = [], [], []
+    if show_gt_stars:
+        for t in transitions:
+            gt = t.get("gt_label")
+            if gt is None or gt not in cat_to_y:
+                continue
+            x = t[x_field] + 1
+            gt_xs.append(x)
+            gt_ys.append(cat_to_y[gt])
+            gt_hover.append(
+                f"<b>Biopsy ground truth:</b> {gt}<br>"
+                f"Case: {t['case_id']}"
+            )
+    has_gt = bool(gt_xs)
+    if has_gt:
+        traces.append({
+            "type": "scatter",
+            "x": gt_xs,
+            "y": gt_ys,
+            "mode": "markers",
+            "marker": {
+                "symbol": "star",
+                "size": 10,
+                "color": "rgba(255, 215, 0, 0.45)",
+                "line": {"color": "rgba(200, 160, 0, 0.6)", "width": 1},
+            },
+            "name": "Biopsy GT",
+            "legendgroup": "_gt",
+            "showlegend": False,
+            "hoverinfo": "text",
+            "text": gt_hover,
+        })
+
     n_cats = len(categories)
 
     # Grey background for the unannotated region (n_annotations .. 100)
@@ -168,7 +203,15 @@ def arrow_timeline(
             "gridwidth": 1,
             "gridcolor": "#eee",
         },
-        "annotations": y_labels,
+        "annotations": y_labels + ([{
+            "x": 1.0, "xref": "paper", "xanchor": "right",
+            "y": 1.0, "yref": "paper", "yanchor": "top",
+            "text": "<span style='color:goldenrod'>★</span> Biopsy Diagnosis",
+            "font": {"size": 12, "color": "#888"},
+            "showarrow": False,
+            "bgcolor": "rgba(255,255,255,0.8)",
+            "borderpad": 3,
+        }] if has_gt else []),
         "shapes": shapes,
         "hovermode": "closest",
         "plot_bgcolor": "#fff",

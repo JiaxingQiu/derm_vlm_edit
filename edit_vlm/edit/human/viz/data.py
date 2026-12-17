@@ -29,6 +29,7 @@ from data_engineering.normalize_dx import (
     normalize as normalize_dx,
 )
 import extract as _EX
+import gt as _GT
 import reviews as _RV
 import config as _C
 import settings as S
@@ -174,6 +175,15 @@ def edit_rate(all_rows: list[dict], window: int = 10):
     return indices, rates
 
 
+def _gt_at_resolution(resolution: str) -> dict[str, str | None]:
+    """Ground-truth biopsy label for every case_id at the requested grain."""
+    if resolution == "y16":
+        return _GT.load()
+    if resolution == "y3":
+        return _GT.load_y3()
+    return _GT.load_y_mid()
+
+
 def load_all_ranks(annotator: str, model: str, resolution: str) -> list[list[dict]]:
     """Load transitions for all 3 differential ranks.
 
@@ -185,6 +195,8 @@ def load_all_ranks(annotator: str, model: str, resolution: str) -> list[list[dic
     df = _EX.load_annotations(users=[annotator], models=[model])
     if df.empty:
         return [[], [], []]
+
+    gt_map = _gt_at_resolution(resolution)
 
     reviews = sorted(
         _RV.load_reviews(df.to_dict("records")),
@@ -221,6 +233,7 @@ def load_all_ranks(annotator: str, model: str, resolution: str) -> list[list[dic
                     "case_id": review.case_id,
                     "model_label": model_label,
                     "human_label": phys_label,
+                    "gt_label": gt_map.get(review.case_id),
                     "model_top1": model_text,
                     "human_top1_raw": phys_text,
                     "thumb": thumbnail_b64(review.case_id),

@@ -1,4 +1,10 @@
-# data\_norm/text\_norm — Annotation parsing and accuracy scoring
+# data\_norm/text\_norm — Accuracy scoring
+
+Annotation parsing and ground truth now live in
+`data_norm/data_engineering/` (`annotations.py`, `midas.py`, `taxonomy.py`).
+This folder keeps `utils.py`, `llm_judge.py`, and `soft_normalize.ipynb`.
+The sections below still name the old modules until this folder's imports
+are updated.
 
 ## 1. Annotation parsing (`reviews.py`)
 
@@ -89,7 +95,10 @@ Free-text diagnoses are mapped to `y16` by rule-based normalization
 `edit_vlm/edit/shared/data_engineering/normalize_dx.py`.
 
 - `y16` → 16-class MIDAS. `y_mid` → 6-class morphologic grouping. `y3` →
-  malignant / benign / other. All derived from y16.
+  malignant / benign / other. **All derived from y16; the parquet's native
+  y3 column is never used** (it mis-labels Actinic Keratosis as malignant
+  and SEM classes as other). `midas.py` strips `y3` and `text_y3` from the
+  parquet on first load to prevent accidental use.
 - Lenient scoring: when the rule disagrees with MIDAS pathology, GPT-5.4
   judges the free text (`soft_normalize.ipynb` → `llm_judgments.json`).
 

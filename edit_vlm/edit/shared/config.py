@@ -6,29 +6,31 @@ be re-run for any dermatologist / target model without code changes.
 
 from __future__ import annotations
 
-import os
+import sys
 from pathlib import Path
 
 # ---------------------------------------------------------------------------
-# data/ is the frozen handoff:
-#   data/data_share/          parquets + dictionary
-#   data/results/images/      prepared case images
-#   data/annotations_exports.csv
+# Universal data locations live in data_norm/data_engineering/paths.py.
+# Re-exported here so existing ``import config as C`` callers keep
+# C.DATA_SHARE, C.IMAGE_ROOT, C.ANNOTATIONS_CSV, and the rest.
 # ---------------------------------------------------------------------------
+_DATA_NORM = Path(__file__).resolve().parents[3] / "data_norm"
+if str(_DATA_NORM) not in sys.path:
+    sys.path.insert(0, str(_DATA_NORM))
+
+from data_engineering.paths import (  # noqa: E402
+    ANNOTATIONS_CSV,
+    DATA_ROOT,
+    DATA_SHARE,
+    DERM_EDIT_ROOT,
+    FROZEN_RESULTS,
+    IMAGE_ROOT,
+    MIDAS_DICT,
+    PRED_FILES,
+)
+
 SHARED_ROOT = Path(__file__).resolve().parent                      # edit_vlm/edit/shared/
 EDITING_ROOT = SHARED_ROOT.parent                                 # edit_vlm/edit/
-DERM_EDIT_ROOT = EDITING_ROOT.parent.parent                       # derm_vlm_edit/
-
-DATA_ROOT = DERM_EDIT_ROOT / "data"
-DATA_SHARE = DATA_ROOT / "data_share"
-MIDAS_DICT = DATA_SHARE / "midas_share_dictionary.json"
-FROZEN_RESULTS = DATA_ROOT / "results"
-IMAGE_ROOT = FROZEN_RESULTS / "images"                            # {id}_combined.jpg, {id}_photo.jpg, {id}_dscope.jpg
-ANNOTATIONS_CSV = DATA_ROOT / "annotations_exports.csv"
-PRED_FILES = {
-    "medgemma": "medgemma_predictions_reason.csv",
-    "dermatollama": "dermato_llama_predictions_reason.csv",
-}
 
 # Saved runs live under the repo, one folder per job. Edit-set JSONLs live
 # with the reliability job.

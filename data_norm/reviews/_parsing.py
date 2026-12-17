@@ -1,12 +1,8 @@
-"""One parsed review per annotation-export row.
+"""Review parsing: one physician, one lesion, one model's differential.
 
-A review is one physician, one lesion, and one model's three-item
-differential. The physician may replace a slot's diagnosis, edit its
-reasoning, and rerank the slots. Rank k compares the model's slot k with
-the slot the physician placed at position k.
-
-This module parses text and reasoning only. Diagnosis granularity is applied
-by the caller.
+Rank k compares the model's slot k with the slot the physician placed at
+position k. This module parses text and reasoning only. Diagnosis
+granularity is applied by the caller.
 """
 
 from __future__ import annotations
@@ -61,16 +57,14 @@ def _sentence(text: str) -> str:
 
 
 def _join(parts: list[str]) -> str:
-    return " ".join(sentence for sentence in (_sentence(part) for part in parts) if sentence)
+    return " ".join(s for s in (_sentence(p) for p in parts) if s)
 
 
 def _typed(line: dict) -> bool:
-    """A line the physician added. Its ``original`` is the placeholder ``deleted``."""
     return _blank(line.get("original")).lower() == "deleted"
 
 
 def _touched(line: dict) -> bool:
-    """A model line the physician rewrote or deleted."""
     if bool(line.get("edits_made")):
         return True
     return _blank(line.get("edited")) != _blank(line.get("original"))
@@ -99,7 +93,6 @@ class Review:
 
 
 def _reasoning(raw, replaced: bool) -> tuple[str, str]:
-    """Model reasoning, and the human reasoning that follows the review rules."""
     model_parts: list[str] = []
     typed_parts: list[str] = []
     surviving: list[str] = []
@@ -159,7 +152,6 @@ def _duration(value) -> float:
 
 
 def parse_review(row) -> Review:
-    """Parse one annotation row. ``review_seq`` is filled by ``load_reviews``."""
     order = tuple(_order(_cell(row, "diagnosis_order")))
     return Review(
         login_id=_blank(_cell(row, "login_id")),
@@ -167,30 +159,25 @@ def parse_review(row) -> Review:
         model=_blank(_cell(row, "model")),
         updated_at=_timestamp(_cell(row, "updated_at")),
         duration_seconds=_duration(_cell(row, "total_duration_seconds")),
-        order=order,  # type: ignore[arg-type]
-        slots=tuple(_slot(row, slot) for slot in (1, 2, 3)),
+        order=order,
+        slots=tuple(_slot(row, s) for s in (1, 2, 3)),
     )
 
 
 def load_reviews(rows) -> list[Review]:
-    """Parse rows and number each (annotator, model) by ``updated_at``.
-
-    Ties keep the incoming row order.
-    """
     parsed = [parse_review(row) for row in rows]
     groups: dict[tuple[str, str], list[int]] = defaultdict(list)
-    for index, review in enumerate(parsed):
-        groups[(review.login_id, review.model)].append(index)
+    for idx, review in enumerate(parsed):
+        groups[(review.login_id, review.model)].append(idx)
     seq = [-1] * len(parsed)
     for indexes in groups.values():
-        indexes.sort(key=lambda index: (parsed[index].updated_at, index))
-        for number, index in enumerate(indexes):
-            seq[index] = number
-    return [replace(review, review_seq=seq[index]) for index, review in enumerate(parsed)]
+        indexes.sort(key=lambda i: (parsed[i].updated_at, i))
+        for number, i in enumerate(indexes):
+            seq[i] = number
+    return [replace(r, review_seq=seq[i]) for i, r in enumerate(parsed)]
 
 
 def rank(review: Review, k: int) -> dict:
-    """Model rank ``k`` against the physician's rank ``k``. ``k`` is 1, 2, or 3."""
     if k not in (1, 2, 3):
         raise ValueError(f"rank must be 1, 2, or 3, got {k}")
     model_slot = k

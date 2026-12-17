@@ -14,17 +14,19 @@ from collections import Counter
 from pathlib import Path
 from typing import List, Optional
 
-SHARED = Path(__file__).resolve().parent.parent          # edit_vlm/edit/shared/
+SHARED = Path(__file__).resolve().parent                  # edit_vlm/edit/shared/
+REPO = SHARED.parents[3]                                  # derm_vlm_edit/
 sys.path.insert(0, str(SHARED))
+sys.path.insert(0, str(REPO / "data_norm"))
 
 import config as C  # noqa: E402
-from data_engineering.parse_annotations import (  # noqa: E402
+from data_engineering.annotations import (  # noqa: E402
     AnnotationRecord,
     filter_records,
     load_records,
     reconstruct_reasoning,
 )
-from data_engineering.normalize_dx import normalize, to_dict  # noqa: E402
+from text_norm.taxonomy import normalize, to_dict  # noqa: E402
 
 
 def record_to_edit(rec: AnnotationRecord, rationale_mode: str) -> dict:

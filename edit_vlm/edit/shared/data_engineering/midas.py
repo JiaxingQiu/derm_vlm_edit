@@ -48,6 +48,45 @@ _OUT_META = (*META, "y3")
 
 _CACHE: dict = {}
 
+_PARQUET = DATA_SHARE / "midas_share.parquet"
+_PARQUET_BACKUP = DATA_SHARE / "midas_share_backup.parquet"
+
+
+def _strip_parquet_y3() -> None:
+    """Remove the ``y3`` column from the on-disk parquet if it exists.
+
+    The parquet ships a ``y3`` derived from ``midas_path`` prefixes, which
+    mis-labels several classes. To prevent any code from accidentally using
+    it, this function saves a one-time backup and rewrites the parquet
+    without ``y3``.  Subsequent loads will never see that column.
+    """
+    if "y3_stripped" in _CACHE:
+        return
+    if not _PARQUET.is_file():
+        _CACHE["y3_stripped"] = True
+        return
+    try:
+        df = pd.read_parquet(_PARQUET)
+    except Exception:
+        _CACHE["y3_stripped"] = True
+        return
+    if "y3" not in df.columns:
+        _CACHE["y3_stripped"] = True
+        return
+    # Back up the original (only if no backup exists yet).
+    if not _PARQUET_BACKUP.is_file():
+        import shutil
+        shutil.copy2(_PARQUET, _PARQUET_BACKUP)
+        print(f"[midas] backed up parquet with y3 → {_PARQUET_BACKUP.name}")
+    # Rewrite without y3.
+    df = df.drop(columns=["y3"])
+    df.to_parquet(_PARQUET, index=False)
+    print(f"[midas] stripped y3 column from {_PARQUET.name}")
+    _CACHE["y3_stripped"] = True
+
+
+_strip_parquet_y3()
+
 
 def load_midas(mode: str = "dscope") -> pd.DataFrame:
     """Images of one kind that exist on disk, with y16-unresolved lesions removed.

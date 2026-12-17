@@ -22,7 +22,7 @@ import pandas as pd
 _REPO = Path(__file__).resolve().parents[3]
 if str(_REPO) not in sys.path:
     sys.path.insert(0, str(_REPO))
-_VIZ = _REPO / "run" / "viz"
+_VIZ = _REPO / "run" / "viz_encoder"
 if str(_VIZ) not in sys.path:
     sys.path.insert(0, str(_VIZ))
 

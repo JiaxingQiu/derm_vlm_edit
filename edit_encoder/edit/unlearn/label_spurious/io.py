@@ -10,7 +10,7 @@ import pandas as pd
 from PIL import Image
 
 _REPO = Path(__file__).resolve().parents[4]
-_VIZ = _REPO / "run" / "viz"
+_VIZ = _REPO / "run" / "viz_encoder"
 TMP = Path(__file__).resolve().parent / "tmp"
 RESULTS = Path(__file__).resolve().parent / "ai_labels"
 

@@ -7,7 +7,7 @@ cached combo. If that combo is missing it starts one with overwrite
 off, so an existing checkpoint is resumed and an existing embedding
 file is left in place.
 
-    python /scratch/jq2uw/MME/derm_vlm_edit/run/viz/interface/app.py
+    python /scratch/jq2uw/MME/derm_vlm_edit/run/viz_encoder/interface/app.py
 
 Then open http://127.0.0.1:7860 . From a laptop, forward that port first.
 """

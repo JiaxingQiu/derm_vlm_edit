@@ -14,13 +14,12 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent.parent                        # derm_vlm_edit/
-DATA_NORM = REPO / "data_norm"
-if str(DATA_NORM) not in sys.path:
-    sys.path.insert(0, str(DATA_NORM))
+if str(REPO) not in sys.path:
+    sys.path.insert(0, str(REPO))
 
-from midas import MIDASDataset
-from reviews import AnnotationExport, Review, rank
-from text_norm.taxonomy import (
+from data_norm.midas import MIDASDataset
+from data_norm.reviews import AnnotationExport, Review, rank
+from data_norm.text_norm.taxonomy import (
     CANON_Y16,
     CANON_Y_MID,
     CANON_Y3,

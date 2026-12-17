@@ -14,7 +14,7 @@ from typing import NamedTuple
 
 import pandas as pd
 
-from text_norm.taxonomy import Y16_TO_Y3, Y16_TO_Y_MID
+from ..text_norm.taxonomy import Y16_TO_Y3, Y16_TO_Y_MID
 
 PAPER_LESIONS = 1_290
 PAPER_IMAGES = 3_830

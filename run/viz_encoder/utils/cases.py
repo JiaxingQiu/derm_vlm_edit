@@ -12,9 +12,8 @@ import pandas as pd
 
 from .paths import REPO
 
-_DATA_NORM = str(REPO / "data_norm")
 _SHARED = str(REPO / "edit_vlm" / "edit" / "shared")
-for _p in (_DATA_NORM, _SHARED):
+for _p in (str(REPO), _SHARED):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 

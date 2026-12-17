@@ -105,7 +105,7 @@ def prepare(*, batch_size: int = 8, device: str | None = None, names: tuple[str,
 def _cache(encoder: str, mode: str):
     CACHE.mkdir(parents=True, exist_ok=True)
     path = CACHE / f"{encoder}_{mode}.npz"
-    legacy = REPO / "run" / "viz" / "cache" / f"{encoder}_{mode}.npz"
+    legacy = REPO / "run" / "viz_encoder" / "cache" / f"{encoder}_{mode}.npz"
     if not path.exists() and legacy.exists():
         path.write_bytes(legacy.read_bytes())
         print(f"[embed] moved {legacy.name} into viz/.cache")

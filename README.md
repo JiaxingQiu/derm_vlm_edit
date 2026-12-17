@@ -142,6 +142,6 @@ edit_vlm/eval/ood_generality/        OOD generality
 edit_encoder/edit/                   Encoder edits
 run/jobs/                            Slurm sbatch
 run/notebooks/                       Report notebooks
-run/viz/                             Embedding interface
+run/viz_encoder/                     Embedding interface
 results/                             JSON metrics
 ```

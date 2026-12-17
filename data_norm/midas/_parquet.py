@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from text_norm.taxonomy import Y16_TO_Y3, Y16_TO_Y_MID
+from ..text_norm.taxonomy import Y16_TO_Y3, Y16_TO_Y_MID
 
 MODES = ("dscope", "photo", "combined")
 

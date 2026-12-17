@@ -22,7 +22,7 @@ import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
-VIZ = REPO / "run" / "viz"
+VIZ = REPO / "run" / "viz_encoder"
 VIZ_CACHE = VIZ / ".cache"
 if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))

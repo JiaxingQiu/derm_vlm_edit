@@ -275,7 +275,7 @@ def _save_history(checkpoint: Path, history: dict) -> None:
 
 
 def _dscope():
-    viz = _REPO / "run" / "viz"
+    viz = _REPO / "run" / "viz_encoder"
     if str(viz) not in sys.path:
         sys.path.insert(0, str(viz))
     from utils.cases import cases

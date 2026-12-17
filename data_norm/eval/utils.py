@@ -25,7 +25,7 @@ from typing import Optional
 
 import pandas as pd
 
-from text_norm.taxonomy import normalize, to_y16, to_y3, to_y_mid
+from ..text_norm.taxonomy import normalize, to_y16, to_y3, to_y_mid
 
 
 def _pct(c: int, n: int) -> str:

@@ -67,8 +67,8 @@ def arrow_timeline(
                 reason_block += "</div>"
             edit_type_raw = t.get("edit_type", "")
             edit_badge = {
-                "replaced": " <span style='color:#c47600;font-size:10px'>[replaced]</span>",
-                "reordered": " <span style='color:#0074b8;font-size:10px'>[reordered]</span>",
+                "replaced": " <span style='color:#8b3a9f;font-size:10px'>[replaced]</span>",
+                "reordered": " <span style='color:#8b3a9f;font-size:10px'>[reordered]</span>",
                 "reordered_and_replaced": " <span style='color:#8b3a9f;font-size:10px'>[reordered + replaced]</span>",
             }.get(edit_type_raw, "")
             hovers.append(

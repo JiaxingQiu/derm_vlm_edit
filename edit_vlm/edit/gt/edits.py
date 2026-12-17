@@ -25,8 +25,8 @@ for _entry in (EDITING / "shared", EVAL / "reliability"):
         sys.path.insert(0, _path)
 
 import config as C
-from data_engineering.extract_dx import extract_top1
-from data_engineering.normalize_dx import Y16_TO_Y_MID
+from parse_vlm import extract_top1
+from data_norm.text_norm.taxonomy import Y16_TO_Y_MID
 from retrieval_images import attach, key_path
 from run_efficacy import is_correct
 

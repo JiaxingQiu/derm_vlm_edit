@@ -15,21 +15,27 @@
 # Finished draws are skipped on resubmit.
 #
 #   sbatch intra_hartvigsen.sbatch medgemma 50
+#   sbatch intra_hartvigsen.sbatch medgemma 50 y3
 
 set -euo pipefail
 
 if [[ $# -lt 2 ]]; then
-    echo "usage: sbatch intra_hartvigsen.sbatch medgemma|dermatollama P" >&2
+    echo "usage: sbatch intra_hartvigsen.sbatch medgemma|dermatollama P [y16|y_mid|y3]" >&2
     exit 2
 fi
 MODEL=$1
 P=$2
+RESOLUTION=${3:-y_mid}
 case "$MODEL" in
     medgemma|dermatollama) ;;
     *) echo "model must be medgemma or dermatollama, got ${MODEL}" >&2; exit 2 ;;
 esac
+case "$RESOLUTION" in
+    y16|y_mid|y3) ;;
+    *) echo "resolution must be y16, y_mid, or y3, got ${RESOLUTION}" >&2; exit 2 ;;
+esac
 
-scontrol update JobId="$SLURM_JOB_ID" JobName="hu_intra_${MODEL}_p${P}" 2>/dev/null || true
+scontrol update JobId="$SLURM_JOB_ID" JobName="hu_intra_${MODEL}_p${P}_${RESOLUTION}" 2>/dev/null || true
 
 module purge
 module load cuda/12.8.0
@@ -50,5 +56,5 @@ ANNOTATORS=(
 )
 for ANN in "${ANNOTATORS[@]}"; do
     python run.py --annotator "$ANN" --model "$MODEL" --p "$P" \
-        --split stratified --resolution y_mid
+        --split stratified --resolution "$RESOLUTION"
 done

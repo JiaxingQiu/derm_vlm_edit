@@ -12,7 +12,7 @@ from typing import Dict, List
 
 from PIL import Image
 
-from data_engineering.extract_dx import extract_top1
+from parse_vlm import extract_top1
 
 
 class DermEditDataset:

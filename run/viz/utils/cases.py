@@ -1,6 +1,6 @@
 """One row per lesion image, joined to the MIDAS metadata used for coloring.
 
-The MIDAS table comes from ``edit_vlm/edit/shared/data_engineering/midas.py``.
+The MIDAS table comes from ``data_norm/midas``.
 """
 
 from __future__ import annotations
@@ -12,11 +12,21 @@ import pandas as pd
 
 from .paths import REPO
 
-_SHARED = REPO / "edit_vlm" / "edit" / "shared"
-if str(_SHARED) not in sys.path:
-    sys.path.insert(0, str(_SHARED))
+_DATA_NORM = str(REPO / "data_norm")
+_SHARED = str(REPO / "edit_vlm" / "edit" / "shared")
+for _p in (_DATA_NORM, _SHARED):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 
-from data_engineering.midas import MODES, load_midas  # noqa: E402
+import config as C  # noqa: E402
+from data_norm.midas import MIDASDataset  # noqa: E402
+from data_norm.midas._parquet import MODES  # noqa: E402
+
+_ds = MIDASDataset(C.DATA_SHARE, C.IMAGE_ROOT)
+
+
+def load_midas(mode: str = "dscope"):
+    return _ds.load_images(mode)
 
 META = (
     "y16",

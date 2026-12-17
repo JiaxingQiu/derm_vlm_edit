@@ -1,6 +1,6 @@
 """Data loading and transition computation for the human-edit viz.
 
-Wraps ``human/shared/annotations`` and ``data_norm/text_norm/extract``
+Wraps ``human/shared/annotations`` and ``data_norm/reviews``
 to compute per-rank transition records for the arrow plots.
 """
 
@@ -16,21 +16,19 @@ _VIZ = Path(__file__).resolve().parent             # edit_vlm/edit/human/viz/
 _HUMAN = _VIZ.parent                               # edit_vlm/edit/human/
 _EDITING = _HUMAN.parent                           # edit_vlm/edit/
 _DERM_ROOT = _EDITING.parent.parent                # derm_vlm_edit/
-_TEXT_NORM = _DERM_ROOT / "data_norm" / "text_norm"
 
-for _p in (_HUMAN / "shared", _HUMAN, _EDITING / "shared", _TEXT_NORM):
+for _p in (_HUMAN / "shared", _HUMAN, _EDITING / "shared", _DERM_ROOT):
     _s = str(_p)
     if _s not in sys.path:
         sys.path.insert(0, _s)
 
 from annotations import load_annotations, label_at_resolution
-from data_engineering.normalize_dx import (
+from data_norm.text_norm.taxonomy import (
     CANON_Y_MID, CANON_Y16, CANON_Y3, Y16_TO_Y_MID,
     normalize as normalize_dx,
 )
-import extract as _EX
-import gt as _GT
-import reviews as _RV
+from data_norm.reviews import AnnotationExport, load_reviews, rank
+from data_norm.midas import MIDASDataset
 import config as _C
 import settings as S
 
@@ -177,11 +175,12 @@ def edit_rate(all_rows: list[dict], window: int = 10):
 
 def _gt_at_resolution(resolution: str) -> dict[str, str | None]:
     """Ground-truth biopsy label for every case_id at the requested grain."""
+    ds = MIDASDataset(_C.DATA_SHARE, _C.IMAGE_ROOT)
     if resolution == "y16":
-        return _GT.load()
+        return ds.gt()
     if resolution == "y3":
-        return _GT.load_y3()
-    return _GT.load_y_mid()
+        return ds.gt_y3()
+    return ds.gt_y_mid()
 
 
 def load_all_ranks(annotator: str, model: str, resolution: str) -> list[list[dict]]:
@@ -192,14 +191,15 @@ def load_all_ranks(annotator: str, model: str, resolution: str) -> list[list[dic
     Only rows where the label *changed* at the given resolution are included.
     ``annotation_index`` is the review's position in ``updated_at`` order.
     """
-    df = _EX.load_annotations(users=[annotator], models=[model])
+    export = AnnotationExport(_C.ANNOTATIONS_CSV, users=[annotator], models=[model])
+    df = export.annotations()
     if df.empty:
         return [[], [], []]
 
     gt_map = _gt_at_resolution(resolution)
 
     reviews = sorted(
-        _RV.load_reviews(df.to_dict("records")),
+        load_reviews(df.to_dict("records")),
         key=lambda review: review.review_seq,
     )
     all_trans = [[], [], []]
@@ -207,7 +207,7 @@ def load_all_ranks(annotator: str, model: str, resolution: str) -> list[list[dic
 
     for review in reviews:
         for rank_i in range(3):
-            pair = _RV.rank(review, rank_i + 1)
+            pair = rank(review, rank_i + 1)
             model_text = pair["model_dx"]
             phys_text = pair["human_dx"]
 
@@ -251,11 +251,12 @@ def review_times(annotator: str, model: str) -> list[dict]:
     ``duration_seconds`` is the annotation export's ``total_duration_seconds``.
     Ordered by ``review_seq``, the same x used by the arrow plots.
     """
-    df = _EX.load_annotations(users=[annotator], models=[model])
+    export = AnnotationExport(_C.ANNOTATIONS_CSV, users=[annotator], models=[model])
+    df = export.annotations()
     if df.empty:
         return []
     reviews = sorted(
-        _RV.load_reviews(df.to_dict("records")),
+        load_reviews(df.to_dict("records")),
         key=lambda review: review.review_seq,
     )
     return [

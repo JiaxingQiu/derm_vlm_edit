@@ -12,26 +12,27 @@ from pathlib import Path
 _SHARED_ROOT = Path(__file__).resolve().parent     # edit_vlm/edit/human/shared/
 _HUMAN_ROOT = _SHARED_ROOT.parent                  # edit_vlm/edit/human/
 _EDITING = _HUMAN_ROOT.parent                      # edit_vlm/edit/
+_REPO = _EDITING.parent.parent                     # derm_vlm_edit/
 
-_TEXT_NORM = _EDITING.parent.parent / "data_norm" / "text_norm"
-for _entry in (_EDITING / "shared", _TEXT_NORM):
+for _entry in (_EDITING / "shared", _REPO):
     _p = str(_entry)
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-import config as C
-import extract as _EX
-import reviews as _RV
-from data_engineering.normalize_dx import (
+import config as C  # noqa: E402
+from data_norm.text_norm.taxonomy import (  # noqa: E402
     normalize as normalize_dx,
     Y16_TO_Y_MID,
     Y16_TO_Y3,
 )
-from data_engineering.parse_annotations import (
+from data_norm.reviews import (  # noqa: E402
+    AnnotationExport,
     AnnotationRecord,
     filter_records,
     load_records,
     reconstruct_reasoning,
+    load_reviews,
+    rank,
 )
 
 
@@ -134,15 +135,16 @@ def load_annotations(
     -------
     edits, non_edits : lists of row dicts, each sorted by ``idx``.
     """
-    df = _EX.load_annotations(users=[annotator], models=[model])
+    export = AnnotationExport(C.ANNOTATIONS_CSV, users=[annotator], models=[model])
+    df = export.annotations()
     reviews = sorted(
-        _RV.load_reviews(df.to_dict("records")),
+        load_reviews(df.to_dict("records")),
         key=lambda review: review.review_seq,
     )
 
     edits, non_edits = [], []
     for review in reviews:
-        pair = _RV.rank(review, 1)
+        pair = rank(review, 1)
         model_text = pair["model_dx"]
         human_text = pair["human_dx"]
         md = normalize_dx(model_text) if model_text else None

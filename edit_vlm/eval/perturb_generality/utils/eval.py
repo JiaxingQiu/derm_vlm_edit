@@ -16,7 +16,7 @@ from pathlib import Path
 
 import config as C
 from derm_dataset import DermEditDataset
-from data_engineering.normalize_dx import normalize
+from data_norm.text_norm.taxonomy import normalize
 from run_efficacy import is_correct
 
 from utils.prompts import SENTENCES, make_question

@@ -14,8 +14,8 @@ import sys
 from pathlib import Path
 
 import config as C
-from data_engineering.extract_dx import extract_top1
-from data_engineering.parse_annotations import load_records
+from parse_vlm import extract_top1
+from data_norm.reviews import load_records
 from retrieval_images import attach
 
 _PERTURB_EDITS = (

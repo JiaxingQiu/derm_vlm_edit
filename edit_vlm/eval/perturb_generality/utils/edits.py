@@ -10,8 +10,8 @@ from __future__ import annotations
 from collections import defaultdict
 
 import config as C
-from data_engineering.build_edit_set import build as build_edit_set
-from data_engineering.parse_annotations import load_records
+from build_edit_set import build as build_edit_set
+from data_norm.reviews import load_records
 from retrieval_images import attach
 
 

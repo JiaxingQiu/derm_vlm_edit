@@ -12,7 +12,7 @@ from JSONs already on disk — no GPU needed.
 
 from __future__ import annotations
 
-from data_engineering.normalize_dx import normalize
+from data_norm.text_norm.taxonomy import normalize
 
 
 def _answer_key(case: dict) -> str:

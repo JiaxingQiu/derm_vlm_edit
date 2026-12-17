@@ -26,8 +26,8 @@ SHARED = PKG.parent.parent / "edit" / "shared"                   # edit_vlm/edit
 sys.path.insert(0, str(SHARED))
 
 import config as C
-from data_engineering.normalize_dx import Y16_TO_Y_MID, match_y16, match_y_mid, normalize
-from data_engineering.build_edit_set import build as build_edit_set
+from data_norm.text_norm.taxonomy import Y16_TO_Y_MID, match_y16, match_y_mid, normalize
+from build_edit_set import build as build_edit_set
 
 sys.path.insert(0, str(C.DERM_EDIT_ROOT))
 

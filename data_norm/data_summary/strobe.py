@@ -211,44 +211,43 @@ def strobe_flow(
     if problems:
         raise consort.ConsortError("Lesion counts do not reconcile: %s" % problems)
 
-    # ── Layout ────────────────────────────────────────────────────────
+    # ── Layout (all heights in inches, then converted) ──────────────
     width = 7.5
-    line_h = 0.030
-    pad = 0.010
-    box_gap = 0.008
+    INCH_PER_ROW = 0.19     # one text row (~10pt)
+    INCH_PAD = 0.08         # vertical padding inside a box
+    INCH_BOX_GAP = 0.06     # between stacked exclusion boxes
+    INCH_ARROW = 0.25       # arrow segment between spine boxes
 
     def _nrows(box):
-        rows = 2  # title + count
+        rows = 2
         if box.get("sub"):
             rows += 1
         return rows
 
     spine_rows = [2 + (1 if "desc" in s else 0) for s in spine]
-    spine_h = [r * line_h + 2 * pad for r in spine_rows]
-    gap_h = []
+    spine_h_in = [r * INCH_PER_ROW + 2 * INCH_PAD for r in spine_rows]
+
+    gap_h_in = []
     for group in exclusions:
-        h = sum(_nrows(b) * line_h + 2 * pad for b in group)
-        h += box_gap * (len(group) - 1)
-        gap_h.append(h + 0.014)
+        h = sum(_nrows(b) * INCH_PER_ROW + 2 * INCH_PAD for b in group)
+        h += INCH_BOX_GAP * (len(group) - 1)
+        h += 2 * INCH_ARROW  # arrow above + below exclusion cluster
+        gap_h_in.append(h)
 
-    raw_total = sum(spine_h) + sum(gap_h)
-    scale = 1.0 / raw_total
-    spine_h = [h * scale for h in spine_h]
-    gap_h = [h * scale for h in gap_h]
+    flow_h_in = sum(spine_h_in) + sum(gap_h_in)
 
-    title_h = 0.40
-    brk_h = 5.0 if show_breakdown else 0.0
-    base_h = 9.0
-    total_h = title_h + base_h + brk_h
+    title_h_in = 0.35
+    brk_h_in = 4.5 if show_breakdown else 0.0
+    total_h = title_h_in + flow_h_in + brk_h_in
 
     fig = plt.figure(figsize=(width, total_h), dpi=200)
     set_canvas(fig)
 
-    flow_bot = brk_h / total_h
-    flow_hfrac = base_h / total_h
-    ax = fig.add_axes([0, flow_bot, 1, flow_hfrac])
+    flow_bot_frac = brk_h_in / total_h
+    flow_h_frac = flow_h_in / total_h
+    ax = fig.add_axes([0, flow_bot_frac, 1, flow_h_frac])
     ax.set_xlim(0, 1)
-    ax.set_ylim(0, 1)
+    ax.set_ylim(0, flow_h_in)
     ax.axis("off")
 
     x_spine = 0.24
@@ -257,11 +256,12 @@ def strobe_flow(
     exc_w = 0.42
     fs = 10.0
     fs_exc = 9.0
-    fs_img = 9.0
 
-    y = 1.0
+    gap_title_count = 0.02  # inches between title and count line
+
+    y = flow_h_in      # start from top
     for i, s in enumerate(spine):
-        h = spine_h[i]
+        h = spine_h_in[i]
         bot = y - h
         _box(ax, x_spine - box_w / 2, bot, box_w, h, _SPINE_FC, _SPINE_EC)
 
@@ -269,16 +269,14 @@ def strobe_flow(
         if "desc" in s:
             title_lines.append(s["desc"])
         count_line = f"(lesions = {s['n_lesions']:,}, images = {s['n_images']:,})"
-        # Title centered slightly above box midpoint, count just below it
         mid = bot + h / 2
-        title_offset = 0.008 * scale
         ax.text(
-            x_spine, mid + title_offset, "\n".join(title_lines),
+            x_spine, mid + gap_title_count / 2, "\n".join(title_lines),
             ha="center", va="bottom", fontsize=fs,
             fontweight="bold", color=_INK, zorder=6, linespacing=1.5,
         )
         ax.text(
-            x_spine, mid - title_offset,
+            x_spine, mid - gap_title_count / 2,
             count_line,
             ha="center", va="top", fontsize=fs,
             fontweight="normal", color=_INK, zorder=6,
@@ -288,7 +286,7 @@ def strobe_flow(
         if i == len(spine) - 1:
             break
 
-        g = gap_h[i]
+        g = gap_h_in[i]
         y_next = y - g
         ax.annotate(
             "", xy=(x_spine, y_next), xytext=(x_spine, y),
@@ -297,11 +295,10 @@ def strobe_flow(
         )
 
         group = exclusions[i]
-        # Stack one box per reason, top to bottom, inside the gap.
-        cursor = y - 0.008
+        cursor = y - INCH_ARROW
         for b in group:
             rows = _nrows(b)
-            eh = (rows * line_h + 2 * pad) * scale
+            eh = rows * INCH_PER_ROW + 2 * INCH_PAD
             ye = cursor - eh
             _box(ax, x_exc, ye, exc_w, eh, _EXC_FC, _EXC_EC, lw=0.9)
             mid = ye + eh / 2
@@ -315,32 +312,31 @@ def strobe_flow(
             if b.get("sub"):
                 etitle_lines.append(b["sub"])
             ecount = f"(lesions = {b['n_lesions']:,}, images = {b['n_images']:,})"
-            etitle_offset = 0.006 * scale
             ax.text(
-                x_exc + exc_w / 2, mid + etitle_offset,
+                x_exc + exc_w / 2, mid + gap_title_count / 2,
                 "\n".join(etitle_lines),
                 ha="center", va="bottom", fontsize=fs_exc, color=_INK,
                 fontweight="bold", linespacing=1.5, zorder=6,
             )
             ax.text(
-                x_exc + exc_w / 2, mid - etitle_offset,
+                x_exc + exc_w / 2, mid - gap_title_count / 2,
                 ecount,
                 ha="center", va="top", fontsize=fs_exc, color=_INK,
                 fontweight="normal", zorder=6,
             )
-            cursor = ye - box_gap * scale
+            cursor = ye - INCH_BOX_GAP
 
         y = y_next
 
     fig.text(
-        0.24, 1.0 - 0.008,
+        0.50, 1.0 - 0.006,
         "STROBE Inclusion / Exclusion Flow of Lesions",
         ha="center", va="top",
         fontsize=12, fontweight="bold", fontfamily="sans-serif", color=_INK,
     )
 
     if show_breakdown:
-        _add_breakdown(fig, flow_bot,
+        _add_breakdown(fig, flow_bot_frac,
                        y16_lesions, y16_images,
                        y3_lesions, y3_images,
                        ymid_lesions, ymid_images)
@@ -361,7 +357,7 @@ def _breakdown_rows(lesion_dict, image_dict):
     for label in lesion_dict:
         nl = lesion_dict[label]
         ni = image_dict.get(label, 0)
-        lines.append(f"{label}: {nl:,} ({ni:,})")
+        lines.append(f"{label}: {nl:,} lesions ({ni:,} images)")
     return "\n".join(lines)
 
 
@@ -384,10 +380,9 @@ def _add_breakdown(fig, flow_bot,
                    y16_l, y16_i, y3_l, y3_i, ymid_l, ymid_i):
     """y16 below last spine box; y3 and y_mid to its right."""
     fs = 6.5
-    # Axes height ≈ 4.7 in; each 6.5pt row ≈ 0.11 in → ~0.023 in axes coords
-    row_h = 0.023
-    title_h = 0.030        # space for bold title
-    pad_v = 0.010          # top/bottom padding inside box
+    row_h = 0.028          # per data row in breakdown axes coords
+    title_h = 0.022        # space for bold title
+    pad_v = 0.008          # top/bottom padding inside box
 
     def _box_h(d):
         return 2 * pad_v + title_h + len(d) * row_h
@@ -398,16 +393,16 @@ def _add_breakdown(fig, flow_bot,
     ax.axis("off")
 
     # ── y16 box (under spine, left) ──
-    bw = 0.38
+    bw = 0.46
     bh = _box_h(y16_l)
     bx = 0.24 - bw / 2
-    by = 0.98 - bh
+    by = 0.92 - bh
     _draw_breakdown_box(ax, "Dx granularity: 16 categories",
                         y16_l, y16_i, bx, by, bw, bh, fs)
 
     # ── derived boxes to the right of y16 ──
-    rx = bx + bw + 0.06
-    rw = 0.34
+    rx = bx + bw + 0.04
+    rw = 0.42
     gap = 0.04
 
     # ── y3 box (top-right) ──

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Pre-compute every (annotator × model × resolution × color_by) combo
+"""Pre-compute every (annotator × model × resolution × color_by × show_gt) combo
 and bake the results into a single self-contained HTML file.
 
 Usage:
@@ -23,12 +23,20 @@ import settings as S
 
 PLOTLY_CDN = "https://cdn.plot.ly/plotly-2.27.0.min.js"
 COLOR_BY_OPTIONS = ["human_label", "model_label"]
+SHOW_GT_OPTIONS = ["off", "on"]
 
 
-def _build_payload(annotator: str, model_short: str, resolution: str, color_by: str) -> dict:
+def _build_payload(
+    annotator: str,
+    model_short: str,
+    resolution: str,
+    color_by: str,
+    show_gt: str,
+) -> dict:
     """Same logic as app.api_load but without error-wrapping."""
     model_map = {"medgemma": "MedGemma", "dermatollama": "DermatoLlama", "gpt53": "GPT-5.3"}
     model_annot = model_map.get(model_short, model_short)
+    show_gt_on = show_gt == "on"
 
     rank_trans = D.load_all_ranks(annotator, model_annot, resolution)
     edits, non_edits, all_rows = D.load(annotator, model_annot, resolution)
@@ -53,7 +61,7 @@ def _build_payload(annotator: str, model_short: str, resolution: str, color_by: 
             n_annotations=n_total,
             title=f"{label} — {title_base} ({len(trans)} edits)",
             rank_num=rank + 1,
-            show_gt_stars=(rank == 0),
+            show_gt_stars=(show_gt_on and rank == 0),
         )
 
     times = D.review_times(annotator, model_annot)
@@ -78,8 +86,8 @@ def _build_payload(annotator: str, model_short: str, resolution: str, color_by: 
     }
 
 
-def _key(annotator, model, resolution, color_by):
-    return f"{annotator}|{model}|{resolution}|{color_by}"
+def _key(annotator, model, resolution, color_by, show_gt):
+    return f"{annotator}|{model}|{resolution}|{color_by}|{show_gt}"
 
 
 def precompute_all():
@@ -87,19 +95,20 @@ def precompute_all():
     meta = D.meta()
     all_data = {}
     combos = [
-        (a, m, r, c)
+        (a, m, r, c, g)
         for a in meta["annotators"]
         for m in meta["models"]
         for r in meta["resolutions"]
         for c in COLOR_BY_OPTIONS
+        for g in SHOW_GT_OPTIONS
     ]
     total = len(combos)
-    for i, (a, m, r, c) in enumerate(combos, 1):
+    for i, (a, m, r, c, g) in enumerate(combos, 1):
         short = S.ANNOTATOR_NAMES.get(a, a.split("@")[0])
-        print(f"  [{i}/{total}] {short} / {m} / {r} / {c} ...", end=" ", flush=True)
+        print(f"  [{i}/{total}] {short} / {m} / {r} / {c} / gt={g} ...", end=" ", flush=True)
         try:
-            payload = _build_payload(a, m, r, c)
-            all_data[_key(a, m, r, c)] = payload
+            payload = _build_payload(a, m, r, c, g)
+            all_data[_key(a, m, r, c, g)] = payload
             print("OK")
         except Exception as e:
             print(f"SKIP ({e})")
@@ -148,6 +157,13 @@ STATIC_HTML = r"""<!DOCTYPE html>
       <option value="model_label">Model (starting)</option>
     </select>
   </div>
+  <div><label>Biopsy Diagnosis</label><br>
+    <select id="showgt">
+      <option value="off">Hide</option>
+      <option value="on">Show</option>
+    </select>
+  </div>
+
 </div>
 <div id="status"></div>
 <div class="summary" id="summary"></div>
@@ -164,12 +180,12 @@ const THUMBS = __THUMBS_JSON__;
 
 const $ = id => document.getElementById(id);
 
-function dataKey(a, m, r, c) { return a + '|' + m + '|' + r + '|' + c; }
+function dataKey(a, m, r, c, g) { return a + '|' + m + '|' + r + '|' + c + '|' + g; }
 
 function loadPlot() {
   const key = dataKey(
     $('annotator').value, $('model').value,
-    $('resolution').value, $('colorby').value
+    $('resolution').value, $('colorby').value, $('showgt').value
   );
   const data = ALL_DATA[key];
   if (!data) { $('status').textContent = 'No data for this combination.'; return; }
@@ -238,7 +254,7 @@ function attachThumbHover() {
   META.resolutions.forEach(r => { res.add(new Option(rnames[r] || r, r)); });
   if (META.default_annotator) ann.value = META.default_annotator;
   if (META.default_resolution) res.value = META.default_resolution;
-  ['annotator','model','resolution','colorby'].forEach(id => {
+  ['annotator','model','resolution','colorby','showgt'].forEach(id => {
     $(id).addEventListener('change', loadPlot);
   });
   loadPlot();

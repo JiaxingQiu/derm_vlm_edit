@@ -53,6 +53,7 @@ def _build_payload(annotator: str, model_short: str, resolution: str, color_by: 
             n_annotations=n_total,
             title=f"{label} — {title_base} ({len(trans)} edits)",
             rank_num=rank + 1,
+            show_gt_stars=(rank == 0),
         )
 
     times = D.review_times(annotator, model_annot)
